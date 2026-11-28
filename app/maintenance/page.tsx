@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useViewMode } from "@/lib/view-mode"
+import { RushXBrandLogo } from "@/components/site/brand-logo"
 
 const SCRIM_SLIDES = [
   { id: 1, title: "3 PM SCRIM ROOM 1", time: "3:00 PM", map: "Bermuda", image: "/images/scrim-1.jpg" },
@@ -166,9 +167,9 @@ export default function MaintenancePage() {
       <main className="dc-surface rushx-box-splash relative z-10 flex max-w-xl w-full flex-col items-center text-center gap-6 rounded-3xl p-6 sm:p-8 shadow-2xl">
         {/* Top 3D / 2D Switch & Status */}
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
-            Live Upgrade
-          </span>
+          <div className="flex items-center gap-2.5">
+            <RushXBrandLogo variant="lockup" size="sm" />
+          </div>
 
           <div
             className="inline-flex items-center rounded-full border border-white/[0.12] bg-[#060c1d]/75 p-0.5 backdrop-blur-md shadow-md"

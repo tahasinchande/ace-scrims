@@ -6,7 +6,7 @@ import { RushXBrandLogo } from "@/components/site/brand-logo"
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 px-4 py-24 text-center">
-      <RushXBrandLogo variant="wordmark" size="lg" />
+      <RushXBrandLogo variant="lockup" size="lg" />
       <div className="glass flex size-20 items-center justify-center rounded-2xl">
         <AlertTriangle className="size-10 text-destructive" aria-hidden="true" />
       </div>

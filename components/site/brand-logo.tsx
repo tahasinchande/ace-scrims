@@ -19,7 +19,7 @@ function isCustomUploadedLogo(logoUrl?: string): boolean {
 export function RushXBrandLogo({
   className,
   size = "md",
-  variant = "wordmark",
+  variant = "lockup",
   surface = "dark",
   showSubtext = false,
   logoUrl,
@@ -100,16 +100,34 @@ export function RushXBrandLogo({
   }
 
   if (variant === "full") {
+    const symbolSizes = {
+      sm: "size-6 sm:size-7",
+      md: "size-8 sm:size-9",
+      lg: "size-10 sm:size-12",
+      xl: "size-14 sm:size-16",
+    }
     const fullSizes = {
       sm: "h-6 sm:h-7 w-auto",
       md: "h-9 sm:h-10 w-auto",
       lg: "h-12 sm:h-14 w-auto",
       xl: "h-16 sm:h-20 md:h-24 w-auto",
     }
+    const symbolSrc = hasCustomUploadedLogo
+      ? logoUrl!
+      : surface === "light"
+        ? BRAND.assets.symbolDark
+        : BRAND.assets.symbol
     const fullSrc = surface === "light" ? BRAND.assets.fullWordmarkDark : BRAND.assets.fullWordmark
 
     return (
-      <div className={cn("inline-flex items-center shrink-0 select-none", className)}>
+      <div className={cn("inline-flex items-center gap-2 shrink-0 select-none", className)}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={symbolSrc}
+          alt=""
+          aria-hidden="true"
+          className={cn(symbolSizes[size], "shrink-0 object-contain")}
+        />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={fullSrc}

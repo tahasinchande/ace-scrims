@@ -5,6 +5,7 @@ import Image from "next/image"
 import { motion, useReducedMotion } from "motion/react"
 import { ArrowLeft, Check } from "lucide-react"
 import { BRAND } from "@/lib/brand"
+import { RushXBrandLogo } from "@/components/site/brand-logo"
 
 const DEEPCHARTS_EASE = [0.16, 1, 0.3, 1] as const
 
@@ -73,14 +74,13 @@ export function AuthShell({
         <div className="mb-6 flex flex-col items-center text-center">
           <Link
             href="/"
-            className="group mb-4 flex flex-col items-center"
+            className="group mb-4 flex flex-col items-center transition-transform duration-200 hover:scale-105"
             aria-label="RushX Organization home"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={BRAND.assets.fullWordmark}
-              alt={BRAND.name}
-              className="h-9 w-auto object-contain drop-shadow-[0_2px_12px_rgba(255,255,255,0.18)] transition-transform duration-200 group-hover:scale-105"
+            <RushXBrandLogo
+              variant="full"
+              size="md"
+              className="drop-shadow-[0_2px_12px_rgba(255,255,255,0.18)]"
             />
           </Link>
           <h1 className="font-display text-2xl font-bold tracking-tight text-white text-balance">
@@ -128,11 +128,10 @@ export function AuthShell({
           {/* Top Logo */}
           <div className="relative z-10 flex items-center justify-between">
             <Link href="/" className="group inline-flex items-center" aria-label="RushX Organization home">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={BRAND.assets.fullWordmark}
-                alt={BRAND.name}
-                className="h-9 w-auto object-contain drop-shadow-[0_4px_18px_rgba(var(--rushx-primary-rgb),0.4)]"
+              <RushXBrandLogo
+                variant="full"
+                size="md"
+                className="drop-shadow-[0_4px_18px_rgba(var(--rushx-primary-rgb),0.4)]"
               />
             </Link>
           </div>

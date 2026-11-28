@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ShieldCheck, Loader2, Eye, EyeOff, Lock } from "lucide-react"
+import { RushXBrandLogo } from "@/components/site/brand-logo"
 
 export default function StaffLoginPage() {
   const router = useRouter()
@@ -99,9 +100,10 @@ export default function StaffLoginPage() {
       <div className="glass flex w-full flex-col gap-6 rounded-3xl p-8 border border-primary/20 shadow-2xl relative overflow-hidden">
         <div className="absolute -right-12 -top-12 size-32 rounded-full bg-primary/10 blur-2xl pointer-events-none" />
 
-        <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/30 shadow-inner">
-            <Lock className="size-7" />
+        <div className="flex flex-col items-center gap-2.5 text-center">
+          <RushXBrandLogo variant="lockup" size="md" />
+          <div className="mt-1 flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary border border-primary/30 shadow-inner">
+            <Lock className="size-5" />
           </div>
           <h1 className="font-display text-2xl font-bold uppercase tracking-wider text-foreground">
             Staff Portal
