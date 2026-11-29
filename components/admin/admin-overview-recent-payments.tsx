@@ -106,8 +106,8 @@ export function AdminOverviewRecentPayments({ payments }: { payments: RecentPaym
             return (
               <li
                 key={payment.id}
-                className={`flex flex-wrap items-center gap-3 py-3 text-sm transition-colors rounded-lg px-2 ${
-                  isSelected ? "bg-primary/5" : "hover:bg-card/40"
+                className={`flex flex-wrap items-center gap-3 py-3 text-sm transition-colors duration-150 ease-out rounded-lg px-2 ${
+                  isSelected ? "bg-primary/10" : "hover:bg-[rgba(var(--rushx-primary-rgb),0.08)]"
                 }`}
               >
                 <button
@@ -126,11 +126,18 @@ export function AdminOverviewRecentPayments({ payments }: { payments: RecentPaym
                   <p className="truncate text-xs text-muted-foreground">{userEmail}</p>
                 </div>
 
-                <span className="font-display font-bold text-foreground">{formatTaka(payment.amountBdt)}</span>
+                <span className="font-display font-bold text-foreground tabular-nums">{formatTaka(payment.amountBdt)}</span>
                 <Badge
                   variant={payment.status === "completed" ? "default" : "secondary"}
-                  className="capitalize text-xs"
+                  className="inline-flex items-center gap-1.5 capitalize text-xs"
                 >
+                  {payment.status === "pending" && (
+                    <span
+                      className="rushx-status-pulse size-1.5 rounded-full bg-amber-400"
+                      style={{ ["--rushx-pulse-rgb" as string]: "251, 191, 36" }}
+                      aria-hidden="true"
+                    />
+                  )}
                   {payment.status}
                 </Badge>
                 <span className="text-xs text-muted-foreground">{timeAgo(payment.createdAt)}</span>

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { DEEPCHARTS_EASE } from "@/lib/intro-motion"
 import { cn } from "@/lib/utils"
 
@@ -137,17 +137,24 @@ export function useReliableOnceReveal(
   return true
 }
 
-function buildRevealStyle(y: number, duration: number, delay: number, scale = 0.99): CSSProperties {
+function buildRevealStyle(
+  y: number,
+  duration: number,
+  delay: number,
+  scale = 0.99,
+  blur = 8
+): CSSProperties {
   return {
     ["--reveal-y" as string]: `${y}px`,
     ["--reveal-dur" as string]: `${Math.round(duration * 1000)}ms`,
     ["--reveal-delay" as string]: `${Math.round(delay * 1000)}ms`,
     ["--reveal-scale" as string]: String(scale),
+    ["--reveal-blur" as string]: `${blur}px`,
   }
 }
 
 /**
- * Heading reveal (SSR-safe, smooth GPU fade-in on initial load or scroll).
+ * Heading reveal (SSR-safe, smooth GPU blur-fade + slide on initial load or scroll).
  */
 export function BlurTextReveal({
   text,
@@ -156,6 +163,7 @@ export function BlurTextReveal({
   className,
   delay = 0,
   duration = 0.6,
+  blur = 8,
   immediate = false,
 }: {
   text: string
@@ -165,6 +173,7 @@ export function BlurTextReveal({
   delay?: number
   wordStagger?: number
   duration?: number
+  blur?: number
   immediate?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -178,7 +187,7 @@ export function BlurTextReveal({
       style={
         immediate
           ? { animationDelay: `${Math.round(delay * 1000)}ms` }
-          : buildRevealStyle(16, duration, delay, 0.995)
+          : buildRevealStyle(16, duration, delay, 0.995, blur)
       }
     >
       <Tag id={id} className={className}>
@@ -192,8 +201,9 @@ export function Reveal({
   children,
   className,
   delay = 0,
-  y = 18,
-  duration = 0.58,
+  y = 16,
+  duration = 0.6,
+  blur = 8,
   immediate = false,
 }: {
   children: ReactNode
@@ -201,6 +211,7 @@ export function Reveal({
   delay?: number
   y?: number
   duration?: number
+  blur?: number
   immediate?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -212,7 +223,7 @@ export function Reveal({
       style={
         immediate
           ? { animationDelay: `${Math.round(delay * 1000)}ms` }
-          : buildRevealStyle(y, duration, delay, 0.99)
+          : buildRevealStyle(y, duration, delay, 0.99, blur)
       }
       className={cn(immediate && "rushx-hero-fade", className)}
     >
@@ -351,6 +362,28 @@ export function PageTransition({
 
   return (
     <div key={pathname} className={cn("rushx-page-fade", className)}>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * Fast, snappy operational transition for Admin Panel route & tab switches (180ms opacity + translateY(6px)).
+ */
+export function AdminViewTransition({
+  children,
+  className,
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const tab = searchParams.get("tab") || ""
+  const routeKey = `${pathname}?${tab}`
+
+  return (
+    <div key={routeKey} className={cn("rushx-admin-view-enter", className)}>
       {children}
     </div>
   )

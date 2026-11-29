@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,6 +16,71 @@ import { useViewMode } from "@/lib/view-mode"
 import { BRAND } from "@/lib/brand"
 import type { LiveShowcaseSummary } from "@/lib/queries/showcase"
 
+const HERO_TYPEWRITER_PHRASES = [
+  "COMPETITIVE SCRIMS",
+  "LIVE CASH LOBBIES",
+  "INSTANT ROOM IDS",
+] as const
+
+function useHeroTypewriter(phrases: readonly string[]) {
+  const [text, setText] = useState<string>(phrases[0] ?? "")
+
+  useEffect(() => {
+    if (typeof window === "undefined" || phrases.length <= 1) return
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (reduced) return
+
+    let phraseIdx = 0
+    let charIdx = phrases[0].length
+    let isDeleting = true
+    let timerId: ReturnType<typeof setTimeout> | null = null
+    let cancelled = false
+
+    const scheduleNext = (delay: number) => {
+      timerId = setTimeout(tick, delay)
+    }
+
+    const tick = () => {
+      if (cancelled) return
+      const currentPhrase = phrases[phraseIdx]
+
+      if (isDeleting) {
+        if (charIdx > 0) {
+          charIdx -= 1
+          setText(currentPhrase.slice(0, charIdx))
+          scheduleNext(35)
+        } else {
+          isDeleting = false
+          phraseIdx = (phraseIdx + 1) % phrases.length
+          scheduleNext(260)
+        }
+      } else {
+        const target = phrases[phraseIdx]
+        if (charIdx < target.length) {
+          charIdx += 1
+          setText(target.slice(0, charIdx))
+          scheduleNext(60)
+        } else {
+          isDeleting = true
+          scheduleNext(3000)
+        }
+      }
+    }
+
+    // Hold full first phrase cleanly on initial load before beginning delete/type loop
+    scheduleNext(3000)
+
+    return () => {
+      cancelled = true
+      if (timerId) clearTimeout(timerId)
+    }
+  }, [phrases])
+
+  return text
+}
+
 export function Hero({
   stats,
   showcase,
@@ -24,6 +90,7 @@ export function Hero({
 }) {
   const { t } = useLanguage()
   const { mode, setMode } = useViewMode()
+  const typedHighlight = useHeroTypewriter(HERO_TYPEWRITER_PHRASES)
 
   const activeScrims = stats.scrimsTonight ?? 0
   const totalSlots = stats.totalTeams ?? 0
@@ -61,13 +128,18 @@ export function Hero({
       <div className="relative z-10 mx-auto flex min-h-[86svh] max-w-6xl items-center px-4 py-16 md:px-6 w-full overflow-hidden">
         <div className="w-full max-w-full">
           <div className="flex max-w-4xl flex-col justify-center w-full">
-            {/* Top Status & 2D / 3D Selection Toggle */}
+            {/* Top Status Eyebrow (0ms) & 2D / 3D Selection Toggle */}
             <div
               className="rushx-hero-fade flex flex-wrap items-center gap-x-5 gap-y-3 mb-6"
               style={{ animationDelay: "0ms" }}
             >
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] font-medium text-slate-200/90 tabular-nums">
-                <span className="font-semibold text-white">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                  <span
+                    className="rushx-status-pulse size-1.5 rounded-full bg-emerald-400"
+                    style={{ ["--rushx-pulse-rgb" as string]: "52, 211, 153" }}
+                    aria-hidden="true"
+                  />
                   {activeScrims > 0
                     ? `${activeScrims} ${t("scrims_tonight", "Active Lobbies Today")}`
                     : t("scrims_tonight", "Competitive Free Fire Scrims")}
@@ -91,7 +163,7 @@ export function Hero({
                 <button
                   type="button"
                   onClick={() => setMode("2d")}
-                  className={`rushx-btn-splash inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-200 active:scale-[0.97] cursor-pointer ${
+                  className={`rushx-btn-splash inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-[180ms] ease-out active:scale-[0.98] cursor-pointer ${
                     mode === "2d"
                       ? "rushx-primary-btn text-white"
                       : "text-slate-300 hover:text-white"
@@ -104,7 +176,7 @@ export function Hero({
                 <button
                   type="button"
                   onClick={() => setMode("3d")}
-                  className={`rushx-btn-splash inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-200 active:scale-[0.97] cursor-pointer ${
+                  className={`rushx-btn-splash inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold transition-all duration-[180ms] ease-out active:scale-[0.98] cursor-pointer ${
                     mode === "3d"
                       ? "rushx-primary-btn text-white"
                       : "text-slate-300 hover:text-white"
@@ -117,10 +189,10 @@ export function Hero({
               </div>
             </div>
 
-            {/* Primary H1 — Oversized RushX ORGANIZATION brand centerpiece */}
+            {/* Primary H1 (80ms) — Oversized RushX ORGANIZATION brand centerpiece */}
             <h1
               className="rushx-hero-fade font-display font-black leading-none tracking-tight"
-              style={{ animationDelay: "70ms" }}
+              style={{ animationDelay: "80ms" }}
             >
               <span className="sr-only">{t("hero_title", BRAND.name)}</span>
               <span className="relative block w-full max-w-[440px] sm:max-w-[680px] md:max-w-[820px] lg:max-w-[880px] -ml-1">
@@ -133,18 +205,22 @@ export function Hero({
               </span>
             </h1>
 
-            {/* Subheadline H2 */}
+            {/* Dynamic Typewriter Subheadline H2 (160ms) */}
             <h2
-              className="rushx-hero-fade mt-3 font-display text-lg font-bold uppercase tracking-[0.06em] text-slate-100/95 sm:text-2xl md:text-[28px] lg:text-[32px]"
-              style={{ animationDelay: "140ms" }}
+              className="rushx-hero-fade mt-3 font-display text-lg font-bold uppercase tracking-[0.06em] text-slate-100/95 sm:text-2xl md:text-[28px] lg:text-[32px] min-h-[1.35em]"
+              style={{ animationDelay: "160ms" }}
             >
-              {t("hero_h2", "DOMINATE THE LOBBY EVERY NIGHT")}
+              <span className="text-slate-100/95">DOMINATE </span>
+              <span className="text-accent" aria-live="polite">
+                {typedHighlight}
+              </span>
+              <span className="rushx-typewriter-cursor" aria-hidden="true" />
             </h2>
 
-            {/* Subtitle Body Copy */}
+            {/* Subtitle Body Copy (220ms) */}
             <p
-              className="rushx-hero-fade mt-5 max-w-2xl text-base leading-relaxed text-slate-200/85 text-pretty md:text-lg"
-              style={{ animationDelay: "200ms" }}
+              className="rushx-hero-fade mt-4 max-w-2xl text-base leading-relaxed text-slate-200/85 text-pretty md:text-lg"
+              style={{ animationDelay: "220ms" }}
             >
               {t(
                 "hero_subtitle",
@@ -152,15 +228,15 @@ export function Hero({
               )}
             </p>
 
-            {/* Action Buttons */}
+            {/* Action Buttons (280ms) */}
             <div
               className="rushx-hero-fade mt-8 flex flex-wrap items-center gap-4"
-              style={{ animationDelay: "260ms" }}
+              style={{ animationDelay: "280ms" }}
             >
               <Button
                 asChild
                 size="lg"
-                className="group h-12 px-8 font-display text-sm font-bold tracking-wide transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
+                className="group h-12 px-8 font-display text-sm font-bold tracking-wide transition-all duration-[180ms] ease-out hover:-translate-y-0.5 active:scale-[0.98]"
               >
                 <Link
                   href="#schedule"
@@ -173,7 +249,7 @@ export function Hero({
                   }}
                 >
                   {t("browse_scrims", "Browse Scrims")}
-                  <ChevronRight className="size-4 ml-1 transition-transform duration-200 group-hover:translate-x-0.5" />
+                  <ChevronRight className="size-4 ml-1 transition-transform duration-[180ms] ease-out group-hover:translate-x-0.5" />
                 </Link>
               </Button>
 
@@ -181,7 +257,7 @@ export function Hero({
                 asChild
                 size="lg"
                 variant="outline"
-                className="glass h-12 px-8 font-semibold text-foreground transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
+                className="glass h-12 px-8 font-semibold text-foreground transition-all duration-[180ms] ease-out hover:-translate-y-0.5 active:scale-[0.98]"
               >
                 <Link href="/results">{t("view_results", "View Results")}</Link>
               </Button>
@@ -194,11 +270,11 @@ export function Hero({
               </span>
             </div>
 
-            {/* Cyber Stats Strip */}
+            {/* Cyber Stats Strip — 100ms staggered entrance */}
             <dl className="mt-10 grid max-w-xl grid-cols-3 gap-3 sm:gap-4">
               <div
-                className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5"
-                style={{ animationDelay: "320ms" }}
+                className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4"
+                style={{ animationDelay: "340ms" }}
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <Zap className="size-3.5 text-accent" aria-hidden />
@@ -210,8 +286,8 @@ export function Hero({
               </div>
 
               <div
-                className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5"
-                style={{ animationDelay: "380ms" }}
+                className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4"
+                style={{ animationDelay: "440ms" }}
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <Users className="size-3.5 text-accent" aria-hidden />
@@ -223,8 +299,8 @@ export function Hero({
               </div>
 
               <div
-                className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5"
-                style={{ animationDelay: "440ms" }}
+                className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4"
+                style={{ animationDelay: "540ms" }}
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <Trophy className="size-3.5 text-accent" aria-hidden />
@@ -241,3 +317,4 @@ export function Hero({
     </section>
   )
 }
+

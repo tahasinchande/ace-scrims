@@ -130,13 +130,14 @@ export function ScrimCard({
     el.style.setProperty("--splash-y", "35%")
   }
 
-  const rowDelay = (index % 3) * 0.065
+  const rowDelay = (index % 3) * 0.1
 
   return (
     <Reveal
       delay={rowDelay}
-      y={24}
-      duration={0.5}
+      y={20}
+      duration={0.55}
+      blur={8}
       className="h-full"
     >
       <div
@@ -149,10 +150,19 @@ export function ScrimCard({
       <div className="scrim-splash-aura" aria-hidden />
       <div className="scrim-splash-ring" aria-hidden />
 
-      <article className="dc-surface relative z-10 flex h-full flex-col overflow-hidden rounded-2xl transition-transform duration-300 ease-out group-hover:-translate-y-1">
+      <article className="dc-surface dc-card-hover relative z-10 flex h-full flex-col overflow-hidden rounded-2xl transition-all duration-200 ease-out group-hover:-translate-y-[3px]">
+        {/* Radial cursor spotlight glow on hover */}
+        <div
+          className="pointer-events-none absolute inset-0 z-10 opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100"
+          style={{
+            background:
+              "radial-gradient(280px circle at var(--splash-x, 50%) var(--splash-y, 35%), rgba(var(--rushx-primary-rgb), 0.14), rgba(var(--rushx-accent-rgb), 0.05) 48%, transparent 74%)",
+          }}
+          aria-hidden
+        />
         {/* Top-edge precision accent beam (DeepCharts signature sheen) */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-primary/65 to-transparent opacity-65 transition-opacity duration-300 group-hover:opacity-100"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-primary/65 to-transparent opacity-65 transition-opacity duration-200 group-hover:opacity-100"
           aria-hidden
         />
 
@@ -183,7 +193,21 @@ export function ScrimCard({
                 toneStyles[status.tone]
               )}
             >
-              <span className={cn("size-1.5 rounded-full", toneDots[status.tone])} aria-hidden />
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  toneDots[status.tone],
+                  (status.tone === "open" || status.tone === "filling") && "rushx-status-pulse"
+                )}
+                style={
+                  status.tone === "filling"
+                    ? ({ ["--rushx-pulse-rgb" as string]: "251, 191, 36" } as React.CSSProperties)
+                    : status.tone === "open"
+                      ? ({ ["--rushx-pulse-rgb" as string]: "52, 211, 153" } as React.CSSProperties)
+                      : undefined
+                }
+                aria-hidden
+              />
               {translatedStatusLabel}
             </Badge>
 

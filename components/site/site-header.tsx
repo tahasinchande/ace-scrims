@@ -178,11 +178,11 @@ export function SiteHeader({
                   <motion.div
                     role="menu"
                     aria-label="Scrim categories"
-                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                    transition={{ duration: 0.18, ease: DEEPCHARTS_EASE }}
-                    className="dc-surface w-80 rounded-2xl p-2 shadow-[0_24px_60px_-14px_rgba(2,6,20,0.95)] flex flex-col gap-1"
+                    exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                    transition={{ duration: 0.18, ease: "easeOut" }}
+                    className="dc-surface w-80 rounded-2xl p-2 shadow-[0_24px_60px_-14px_rgba(2,6,20,0.95)] flex flex-col gap-1 origin-top-left"
                   >
                     <Link
                       role="menuitem"

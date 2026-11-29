@@ -138,8 +138,8 @@ export function AdminPaymentsView({ payments }: { payments: PaymentItem[] }) {
                 return (
                   <tr
                     key={payment.id}
-                    className={`border-b border-border/50 last:border-0 transition-colors ${
-                      isSelected ? "bg-primary/5" : "hover:bg-card/50"
+                    className={`border-b border-border/50 last:border-0 transition-colors duration-150 ease-out ${
+                      isSelected ? "bg-primary/10" : "hover:bg-[rgba(var(--rushx-primary-rgb),0.08)]"
                     }`}
                   >
                     <td className="px-4 py-3">
@@ -156,7 +156,7 @@ export function AdminPaymentsView({ payments }: { payments: PaymentItem[] }) {
                       <p className="text-xs text-muted-foreground">{scrimTitle ?? "Deleted scrim"}</p>
                     </td>
                     <td className="max-w-40 truncate px-4 py-3 text-muted-foreground">{userEmail}</td>
-                    <td className="px-4 py-3 font-display font-bold text-foreground">
+                    <td className="px-4 py-3 font-display font-bold text-foreground tabular-nums">
                       {formatTaka(payment.amountBdt)}
                     </td>
                     <td className="px-4 py-3 capitalize text-muted-foreground">{payment.method ?? "—"}</td>
@@ -164,7 +164,14 @@ export function AdminPaymentsView({ payments }: { payments: PaymentItem[] }) {
                       {payment.transactionId ?? "—"}
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={statusVariant(payment.status)} className="capitalize">
+                      <Badge variant={statusVariant(payment.status)} className="inline-flex items-center gap-1.5 capitalize">
+                        {payment.status === "pending" && (
+                          <span
+                            className="rushx-status-pulse size-1.5 rounded-full bg-amber-400"
+                            style={{ ["--rushx-pulse-rgb" as string]: "251, 191, 36" }}
+                            aria-hidden="true"
+                          />
+                        )}
                         {payment.status}
                       </Badge>
                     </td>

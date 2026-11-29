@@ -114,29 +114,37 @@ export function ResultsView({
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-10 md:px-6">
-      <Reveal immediate y={16} duration={0.62}>
-        <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="font-display text-sm font-semibold uppercase tracking-widest text-primary flex items-center gap-1.5">
-              <Sparkles className="size-4" />
-              {t("results_eyebrow", "PROVED WINNERS & MATCH RESULTS")}
-            </p>
-            <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-balance md:text-4xl text-foreground">
-              {t("results_title", "Match Results & Leaderboard")}
-            </h1>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              {t("results_subtitle", "Verified match results grouped under distinct scrim lobby headers with high-resolution screenshot proofs.")}
-            </p>
-          </div>
-          <Link
-            href="/scrims"
-            className="glow-primary inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 font-display text-sm font-bold uppercase text-primary-foreground transition-transform hover:scale-105"
+      <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p
+            className="rushx-hero-fade font-display text-sm font-semibold uppercase tracking-widest text-primary flex items-center gap-1.5"
+            style={{ animationDelay: "0ms" }}
           >
-            <Swords className="size-4" />
-            <span>{isBn ? "স্ক্রিমসমূহ ব্রাউজ করুন" : "Browse Scrims"}</span>
-          </Link>
-        </header>
-      </Reveal>
+            <Sparkles className="size-4" />
+            {t("results_eyebrow", "PROVED WINNERS & MATCH RESULTS")}
+          </p>
+          <h1
+            className="rushx-hero-fade font-display text-3xl font-bold uppercase tracking-wide text-balance md:text-4xl text-foreground"
+            style={{ animationDelay: "80ms" }}
+          >
+            {t("results_title", "Match Results & Leaderboard")}
+          </h1>
+          <p
+            className="rushx-hero-fade mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground"
+            style={{ animationDelay: "160ms" }}
+          >
+            {t("results_subtitle", "Verified match results grouped under distinct scrim lobby headers with high-resolution screenshot proofs.")}
+          </p>
+        </div>
+        <Link
+          href="/scrims"
+          style={{ animationDelay: "200ms" }}
+          className="rushx-hero-fade glow-primary inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 font-display text-sm font-bold uppercase text-primary-foreground transition-all duration-[180ms] ease-out hover:-translate-y-0.5 active:scale-[0.98]"
+        >
+          <Swords className="size-4" />
+          <span>{isBn ? "স্ক্রিমসমূহ ব্রাউজ করুন" : "Browse Scrims"}</span>
+        </Link>
+      </header>
 
       {/* Lobby Filter Navigation Pills */}
       {lobbyGroups.length > 1 && (

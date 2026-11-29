@@ -2098,11 +2098,18 @@ export function AdminScrimList({
                   <Badge
                     variant={scrim.status === "completed" ? "outline" : isDeleted ? "destructive" : scrim.status === "not_hosted" ? "outline" : "default"}
                     className={cn(
-                      "capitalize",
+                      "inline-flex items-center gap-1.5 capitalize",
                       scrim.status === "not_hosted" && "border-amber-500/50 bg-amber-500/10 text-amber-400 font-bold",
                       scrim.status === "force_open" && "border-emerald-500/50 bg-emerald-500/20 text-emerald-400 font-bold"
                     )}
                   >
+                    {!isDeleted && (scrim.status === "open" || scrim.status === "live" || scrim.status === "force_open" || scrim.status === "upcoming") && (
+                      <span
+                        className="rushx-status-pulse size-1.5 rounded-full bg-emerald-400"
+                        style={{ ["--rushx-pulse-rgb" as string]: "52, 211, 153" }}
+                        aria-hidden="true"
+                      />
+                    )}
                     {isDeleted ? "In Trash" : scrim.status === "not_hosted" ? "Not Hosted" : scrim.status === "force_open" ? "Force Open" : scrim.status}
                   </Badge>
                 </div>

@@ -190,25 +190,34 @@ export function ScrimsExplorer({
 
   return (
     <div className="flex flex-col gap-6">
-      <Reveal immediate y={16} duration={0.62} className="mb-2 flex flex-col gap-2">
-        <p className="font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary">
+      <div className="mb-2 flex flex-col gap-2">
+        <p
+          className="rushx-hero-fade font-display text-xs font-semibold uppercase tracking-[0.22em] text-primary"
+          style={{ animationDelay: "0ms" }}
+        >
           {t("tonight_schedule_eyebrow", "Esports Scrims Lobbies")}
         </p>
-        <h1 className="font-display text-4xl font-semibold tracking-[-0.03em] text-foreground sm:text-5xl text-balance">
+        <h1
+          className="rushx-hero-fade font-display text-4xl font-semibold tracking-[-0.03em] text-foreground sm:text-5xl text-balance"
+          style={{ animationDelay: "80ms" }}
+        >
           {selectedCategory === "friday-special-blast"
             ? "Friday Special Blast"
             : selectedCategory === "champion-rush"
             ? "10 PM Champion Rush"
             : t("todays_scrims_title", "Today's Scrims")}
         </h1>
-        <p className="max-w-2xl text-sm sm:text-base leading-relaxed text-muted-foreground">
+        <p
+          className="rushx-hero-fade max-w-2xl text-sm sm:text-base leading-relaxed text-muted-foreground"
+          style={{ animationDelay: "160ms" }}
+        >
           {selectedCategory === "friday-special-blast"
             ? "5 high-stakes matches (Bermuda, Purgatory, Kalahari, Solana, and Nexterra) across 3 PM, 5 PM, 7 PM, 9 PM, and 11 PM. Entry ৳80 per squad, Prize pool ৳850!"
             : selectedCategory === "champion-rush"
             ? "Ultimate Free Fire survival challenge! Up to 8 matches. Reach 80 points to unlock Champion Rush format, then conquer a BOOYAH to be crowned Champion Team."
             : t("todays_scrims_subtitle", "Competitive squad scrim lobbies with instant slot confirmation. Entry from ৳35 per squad, 12 teams max. Book your slot before the lobby fills.")}
         </p>
-      </Reveal>
+      </div>
 
       {/* Step 1: Cascading Schedule & Category Navigation */}
       <Reveal immediate delay={0.08} y={12} duration={0.54} className="flex flex-col gap-3 border-b border-white/[0.07] pb-4">
