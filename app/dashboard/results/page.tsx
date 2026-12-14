@@ -2,7 +2,8 @@ import { requireUser } from "@/lib/session"
 import { getUserBookings } from "@/lib/queries/dashboard"
 import { Badge } from "@/components/ui/badge"
 import { bdt, formatDate } from "@/lib/format"
-import { Trophy } from "lucide-react"
+import { Trophy, Calendar, Archive } from "lucide-react"
+import Link from "next/link"
 
 export const dynamic = "force-dynamic"
 export const metadata = { title: "My Results — RushX Organization" }
@@ -14,9 +15,18 @@ export default async function MyResultsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-display text-3xl font-bold uppercase tracking-tight">My Results</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Matches where your team took the Booyah.</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-bold uppercase tracking-tight">My Results</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Matches where your team took the Booyah.</p>
+        </div>
+        <Link
+          href="/results"
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 text-xs font-bold uppercase text-primary hover:bg-primary/20 transition-colors"
+        >
+          <Archive className="size-3.5" />
+          All Results &amp; 3-Day Archive
+        </Link>
       </div>
 
       {withResults.length === 0 ? (
@@ -24,7 +34,7 @@ export default async function MyResultsPage() {
           <Trophy className="size-10 text-muted-foreground" aria-hidden />
           <p className="font-display text-xl font-bold uppercase">No wins recorded yet</p>
           <p className="max-w-sm text-sm text-muted-foreground">
-            When a moderator publishes a result for your team, it appears here with the prize status.
+            When a moderator publishes a result for your team, it appears here with the scrim date and prize status.
           </p>
         </div>
       ) : (
@@ -35,9 +45,17 @@ export default async function MyResultsPage() {
                 <div className="flex items-center gap-3">
                   <Trophy className="size-5 shrink-0 text-amber-400" aria-hidden />
                   <div>
-                    <p className="font-display font-bold">{b.scrim?.title ?? "Scrim"}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {b.result && formatDate(b.result.matchDate)} · Team {b.teamName}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-display font-bold">{b.scrim?.title ?? "Scrim"}</p>
+                      {b.result?.matchDate && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                          <Calendar className="size-3" />
+                          {formatDate(b.result.matchDate)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Team {b.teamName}
                     </p>
                   </div>
                 </div>

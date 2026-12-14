@@ -17,7 +17,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import type { MatchResult, Booking } from "@/lib/db/schema"
-import { formatTaka, formatDate, sortScrimsAscending } from "@/lib/format"
+import { formatTaka, formatDate, sortScrimsAscending, todayDhaka } from "@/lib/format"
 import { CascadingScrimSelector } from "@/components/site/cascading-scrim-selector"
 import { resolveImageUrl, resolveImageUrls } from "@/lib/image-url"
 import { uploadMediaFile } from "@/lib/client-upload"
@@ -94,6 +94,7 @@ export function EditResultDialog({
   const [placement, setPlacement] = useState(String(result.placement))
   const [prizeBdt, setPrizeBdt] = useState(String(result.prizeBdt))
   const [prizeStatus, setPrizeStatus] = useState(result.prizeStatus)
+  const [matchDate, setMatchDate] = useState(result.matchDate || todayDhaka())
 
   const rawInitial = (Array.isArray(result.imageUrls) && result.imageUrls.length > 0)
     ? (result.imageUrls as string[])
@@ -158,6 +159,7 @@ export function EditResultDialog({
     actionData.append("prizeBdt", prizeBdt)
     actionData.append("category", winnerType)
     actionData.append("prizeStatus", prizeStatus)
+    if (matchDate) actionData.append("matchDate", matchDate)
     actionData.append("imageUrlsJson", JSON.stringify(uploadedUrls))
 
     startTransition(async () => {
@@ -192,8 +194,28 @@ export function EditResultDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 text-left">
-          <div className="rounded-xl bg-secondary/50 p-3 text-xs text-muted-foreground">
-            Scrim: <span className="font-bold text-foreground">{scrimTitle || "Scrim Match"}</span>
+          <div className="rounded-xl bg-secondary/50 p-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
+            <span>Scrim: <span className="font-bold text-foreground">{scrimTitle || "Scrim Match"}</span></span>
+            {matchDate && (
+              <span className="inline-flex items-center gap-1 font-semibold text-primary">
+                <Calendar className="size-3" /> {formatDate(matchDate)}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:max-w-[240px]">
+            <Label htmlFor={`edit-date-${result.id}`} className="flex items-center gap-1.5 text-xs font-bold uppercase text-primary">
+              <Calendar className="size-3.5" />
+              Scrim Date (Asia/Dhaka) *
+            </Label>
+            <Input
+              id={`edit-date-${result.id}`}
+              type="date"
+              required
+              value={matchDate}
+              onChange={(e) => setMatchDate(e.target.value)}
+              className="h-10 rounded-xl border border-input bg-secondary px-3 text-sm font-medium"
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -391,7 +413,7 @@ export function PublishResultButton({
   initialDate?: string
 }) {
   const sortedScrims = sortScrimsAscending(scrims)
-  const todayStr = initialDate || new Date().toISOString().slice(0, 10)
+  const todayStr = initialDate || todayDhaka()
   const [open, setOpen] = useState(false)
   const [selectedDate, setSelectedDate] = useState(todayStr)
   const [selectedScrimId, setSelectedScrimId] = useState(defaultScrimId || sortedScrims[0]?.id || "")
@@ -453,8 +475,8 @@ export function PublishResultButton({
     const wt = WINNER_TYPES.find((w) => w.id === typeId)
     if (wt) {
       setPlacement(String(wt.placement))
-      const pool = selectedScrim?.prizePoolBdt || 330
-      if (wt.defaultPrizePct > 0) {
+      const pool = selectedScrim?.prizePoolBdt ?? 330
+      if (wt.defaultPrizePct > 0 && pool > 0) {
         if (pool === 480) {
           if (wt.placement === 1) setPrizeBdt("180")
           else if (wt.placement === 2) setPrizeBdt("130")
@@ -591,22 +613,34 @@ export function PublishResultButton({
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 text-left">
           {/* Match Date & Cascading Scrim Selection */}
           <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5 sm:max-w-[220px]">
-              <Label htmlFor="result-date" className="flex items-center gap-1.5 font-bold text-xs uppercase text-primary">
-                <Calendar className="size-3.5" />
-                Match Date *
-              </Label>
-              <Input
-                id="result-date"
-                type="date"
-                required
-                value={selectedDate}
-                onChange={(e) => {
-                  setSelectedDate(e.target.value)
-                  setWinningTeam("")
-                }}
-                className="h-10 rounded-xl border border-input bg-secondary px-3 text-sm font-medium"
-              />
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="result-date" className="flex items-center gap-1.5 font-bold text-xs uppercase text-primary">
+                  <Calendar className="size-3.5" />
+                  Scrim Date (Bangladesh Time · Asia/Dhaka) *
+                </Label>
+                {selectedDate && (
+                  <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary text-[11px] font-bold">
+                    Displays as: {formatDate(selectedDate)}
+                  </Badge>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Input
+                  id="result-date"
+                  type="date"
+                  required
+                  value={selectedDate}
+                  onChange={(e) => {
+                    setSelectedDate(e.target.value)
+                    setWinningTeam("")
+                  }}
+                  className="h-10 sm:max-w-[220px] rounded-xl border border-input bg-secondary px-3 text-sm font-medium"
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  Shown publicly on result cards &amp; archived for 3 days (72h) before automatic cleanup.
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -618,15 +652,17 @@ export function PublishResultButton({
                 scrims={sortedScrims}
                 value={selectedScrimId}
                 formatRoomLabel={(s) =>
-                  `${s.startTime} · ${s.title}${s.prizePoolBdt ? ` (Prize: ৳${s.prizePoolBdt})` : ""}`
+                  `${s.startTime} · ${s.title}${s.prizePoolBdt !== undefined && s.prizePoolBdt !== null ? ` (Prize: ৳${s.prizePoolBdt})` : ""}`
                 }
                 onChange={(newId, target) => {
                   setSelectedScrimId(newId)
                   setWinningTeam("")
-                  if (target?.prizePoolBdt) {
+                  if (target?.prizePoolBdt !== undefined && target?.prizePoolBdt !== null) {
                     const wt = WINNER_TYPES.find((w) => w.id === winnerType)
                     if (wt && wt.defaultPrizePct > 0) {
-                      if (target.prizePoolBdt === 480) {
+                      if (target.prizePoolBdt === 0) {
+                        setPrizeBdt("0")
+                      } else if (target.prizePoolBdt === 480) {
                         if (wt.placement === 1) setPrizeBdt("180")
                         else if (wt.placement === 2) setPrizeBdt("130")
                         else if (wt.placement === 3) setPrizeBdt("100")
@@ -644,6 +680,8 @@ export function PublishResultButton({
                         else if (wt.placement === 4) setPrizeBdt("120")
                         else if (wt.placement === 5) setPrizeBdt("100")
                         else setPrizeBdt("0")
+                      } else {
+                        setPrizeBdt(String(Math.round(target.prizePoolBdt * wt.defaultPrizePct)))
                       }
                     }
                   }
@@ -952,14 +990,17 @@ export function AdminResults({
       map.get(key)!.items.push(item)
     }
 
-    return sortScrimsAscending(
+    // Sort newest scrim date first, and ascending schedule/room order within each date
+    const sortedAsc = sortScrimsAscending(
       Array.from(map.values()).map((g) => ({
         ...g,
         title: g.scrimTitle,
         startTime: g.startTime || "",
-        scrimDate: g.matchDate || "",
+        scrimDate: "",
       })),
     ) as unknown as LobbyGroupAdmin[]
+
+    return sortedAsc.sort((a, b) => (b.matchDate || "").localeCompare(a.matchDate || ""))
   }, [results])
 
   const filteredGroups = useMemo<LobbyGroupAdmin[]>(() => {
@@ -1135,9 +1176,9 @@ export function AdminResults({
                     </Badge>
                   )}
                   {group.matchDate && (
-                    <Badge variant="outline" className="border-border bg-background text-muted-foreground text-xs py-1 gap-1">
-                      <Calendar className="size-3" />
-                      {formatDate(group.matchDate)}
+                    <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-300 font-bold text-xs py-1 gap-1.5">
+                      <Calendar className="size-3.5" />
+                      Scrim Date: {formatDate(group.matchDate)}
                     </Badge>
                   )}
                   <Badge variant="secondary" className="text-xs py-1">

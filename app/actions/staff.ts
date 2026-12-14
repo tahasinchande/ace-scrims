@@ -322,7 +322,13 @@ export async function publishResult(_prev: unknown, formData: FormData): Promise
     const primaryScreenshotUrl = uploadedUrls[0] || null
     const mvpPlayerName = (formData.get("mvpPlayerName") as string | null)?.trim() || null
     const mvpTeamName = (formData.get("mvpTeamName") as string | null)?.trim() || null
-    const customMatchDate = (formData.get("matchDate") as string | null)?.trim() || scrim.scrimDate
+    const { getBangladeshActiveDate } = await import("@/lib/queries/scrims")
+    const { pruneExpiredResults } = await import("@/lib/queries/results")
+    const activeDate = getBangladeshActiveDate()
+    const rawMatchDate = (formData.get("matchDate") as string | null)?.trim() || ""
+    const customMatchDate = /^\d{4}-\d{2}-\d{2}$/.test(rawMatchDate)
+      ? rawMatchDate
+      : activeDate
 
     await db.insert(results).values({
       id: randomUUID(),
@@ -341,10 +347,11 @@ export async function publishResult(_prev: unknown, formData: FormData): Promise
       publishedBy: staff.id,
     })
 
+    // Automatically purge expired results older than 3 days (non-blocking)
+    await pruneExpiredResults({ force: true }).catch(() => {})
+
     // Only update live scrim status to completed if publishing results for today's active date.
     // Historical matches published from the archive do not conflict with the active day's live scrim.
-    const { getBangladeshActiveDate } = await import("@/lib/queries/scrims")
-    const activeDate = getBangladeshActiveDate()
     if (customMatchDate === activeDate) {
       await db
         .update(scrims)
@@ -447,6 +454,7 @@ export async function publishResult(_prev: unknown, formData: FormData): Promise
       category: parsed.data.category,
     })
 
+    revalidatePath("/")
     revalidatePath("/admin/results")
     revalidatePath("/results")
     revalidatePath("/dashboard/results")
@@ -555,6 +563,10 @@ export async function updateResult(_prev: unknown, formData: FormData) {
     const primaryScreenshotUrl = finalImageUrls[0] || existing.screenshotUrl
     const mvpPlayerName = (formData.get("mvpPlayerName") as string | null)?.trim() || existing.mvpPlayerName
     const mvpTeamName = (formData.get("mvpTeamName") as string | null)?.trim() || existing.mvpTeamName
+    const rawMatchDate = (formData.get("matchDate") as string | null)?.trim() || ""
+    const nextMatchDate = /^\d{4}-\d{2}-\d{2}$/.test(rawMatchDate)
+      ? rawMatchDate
+      : existing.matchDate
 
     await db
       .update(results)
@@ -566,6 +578,7 @@ export async function updateResult(_prev: unknown, formData: FormData) {
         prizeBdt,
         placement,
         category,
+        matchDate: nextMatchDate,
         prizeStatus: prizeStatus || existing.prizeStatus,
         screenshotUrl: primaryScreenshotUrl,
         imageUrls: finalImageUrls,
@@ -575,8 +588,10 @@ export async function updateResult(_prev: unknown, formData: FormData) {
     await logActivity(staff.id, staff.role, "update_result", id, {
       winner: winningTeam,
       category,
+      matchDate: nextMatchDate,
     })
 
+    revalidatePath("/")
     revalidatePath("/admin/results")
     revalidatePath("/results")
     revalidatePath("/dashboard/results")

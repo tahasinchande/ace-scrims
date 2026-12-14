@@ -735,11 +735,26 @@ export async function getTrashPayments() {
 }
 
 export async function getAdminResults(options?: { date?: string; scrimId?: string }) {
-  const { ALL_STANDARD_SCRIM_DEFINITIONS } = await import("@/lib/queries/scrims")
-  const conditions: (SQL<unknown> | undefined)[] = [eq(results.isTrashed, false), sql`${results.deletedAt} IS NULL`]
+  const [{ ALL_STANDARD_SCRIM_DEFINITIONS }, { findStandardScrimDefinition }, { pruneExpiredResults, getResultRetentionWindow }] =
+    await Promise.all([
+      import("@/lib/queries/scrims"),
+      import("@/lib/room-multiplier"),
+      import("@/lib/queries/results"),
+    ])
+
+  await pruneExpiredResults().catch(() => {})
+  const { cutoffTimestamp, cutoffMatchDate } = getResultRetentionWindow()
+
+  const conditions: (SQL<unknown> | undefined)[] = [
+    eq(results.isTrashed, false),
+    sql`${results.deletedAt} IS NULL`,
+  ]
 
   if (options?.date) {
     conditions.push(eq(results.matchDate, options.date))
+  } else {
+    conditions.push(gte(results.createdAt, cutoffTimestamp))
+    conditions.push(gte(results.matchDate, cutoffMatchDate))
   }
   if (options?.scrimId && options.scrimId !== "all") {
     const cleanId = options.scrimId
@@ -754,14 +769,16 @@ export async function getAdminResults(options?: { date?: string; scrimId?: strin
     .from(results)
     .leftJoin(scrims, eq(results.scrimId, scrims.id))
     .where(and(...validConditions))
-    .orderBy(desc(results.createdAt))
-    .limit(100)
+    .orderBy(desc(results.matchDate), desc(results.createdAt))
+    .limit(200)
 
   return rows.map((r) => {
     let title = r.scrimTitle
     let time = r.startTime
     if ((!title || !time) && r.scrimId) {
-      const match = ALL_STANDARD_SCRIM_DEFINITIONS.find((d) => d.id === r.scrimId || d.slug === r.scrimId)
+      const match =
+        findStandardScrimDefinition(r.scrimId) ||
+        ALL_STANDARD_SCRIM_DEFINITIONS.find((d) => d.id === r.scrimId || d.slug === r.scrimId)
       if (match) {
         if (!title) title = match.name
         if (!time) time = match.time

@@ -91,17 +91,31 @@ export function scrimStartDate(dateInput: string | Date | null | undefined, time
   return result
 }
 
-/** Human readable date like "13 Jul 2026". */
+/** Shift a YYYY-MM-DD calendar date by deltaDays without local timezone drift. */
+export function shiftYmdDate(ymd: string, deltaDays: number): string {
+  const m = String(ymd || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return ymd
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays))
+  const y = dt.getUTCFullYear()
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, "0")
+  const da = String(dt.getUTCDate()).padStart(2, "0")
+  return `${y}-${mo}-${da}`
+}
+
+/** Human readable date like "14 Dec 2026" (always anchored to Asia/Dhaka UTC+6). */
 export function formatDate(d: string | Date | null | undefined): string {
   if (!d) return ""
   let date: Date
   if (d instanceof Date) {
     date = d
   } else if (typeof d === "string") {
-    if (d.includes("T")) {
-      date = new Date(d)
+    const trimmed = d.trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      date = new Date(`${trimmed}T00:00:00+06:00`)
+    } else if (trimmed.includes("T")) {
+      date = new Date(trimmed)
     } else {
-      date = new Date(`${d}T00:00:00`)
+      date = new Date(`${trimmed}T00:00:00+06:00`)
     }
   } else {
     date = new Date(d)

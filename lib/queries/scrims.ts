@@ -30,8 +30,7 @@ export type ScrimWithSlots = typeof scrims.$inferSelect & {
   publicConfirmedTeams?: number
 }
 
-export function getBangladeshActiveDate(): string {
-  const now = new Date()
+export function getBangladeshActiveDate(now: Date = new Date()): string {
   const dhakaFormatter = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Dhaka",
     year: "numeric",

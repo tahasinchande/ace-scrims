@@ -6,7 +6,7 @@ import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { SectionHeading } from "@/components/landing/sections"
 import { Reveal } from "@/components/site/reveal"
-import { Trophy, ChevronRight, X, Eye } from "lucide-react"
+import { Trophy, ChevronRight, X, Eye, Calendar } from "lucide-react"
 import { bdt, formatDate } from "@/lib/format"
 import { resolveImageUrl } from "@/lib/image-url"
 
@@ -31,7 +31,7 @@ export function ResultsPreview({ results }: { results: ResultPreview[] }) {
       <SectionHeading
         eyebrow="Recent Champions"
         title="Top 3 & Match Champions"
-        subtitle="Every result is published with kills, prize pool, and official Top 3 Face Banners."
+        subtitle="Every result is published with scrim date, kills, prize pool, and official Top 3 Face Banners."
       />
       {displayResults.length === 0 ? (
         <div className="dc-surface flex flex-col items-center justify-center rounded-2xl border border-dashed border-[rgba(var(--rushx-soft-rgb),0.28)] p-12 text-center">
@@ -70,14 +70,20 @@ export function ResultsPreview({ results }: { results: ResultPreview[] }) {
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-display font-bold text-foreground text-base">{r.winningTeam}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {r.scrimTitle ?? "Scrim"} · {formatDate(r.matchDate)}
-                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="truncate">{r.scrimTitle ?? "Scrim"}</span>
+                      {r.matchDate && (
+                        <span className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          <Calendar className="size-2.5" />
+                          {formatDate(r.matchDate)}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="text-right shrink-0 tabular-nums">
-                    <p className="font-display font-bold text-accent">{bdt(r.prizeBdt)}</p>
-                    <p className="text-xs text-muted-foreground">{r.kills} kills</p>
+                    <p className="font-display font-bold text-accent">{bdt(r.prizeBdt ?? 0)}</p>
+                    <p className="text-xs text-muted-foreground">{r.kills ?? 0} kills</p>
                   </div>
                 </div>
 

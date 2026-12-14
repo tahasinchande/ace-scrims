@@ -588,14 +588,17 @@ export function AdminIcebergManager({
             <Input
               id="iceberg-amount-input"
               type="number"
-              min={1}
+              min={0}
               max={11}
               value={bulkAmount}
-              onChange={(e) => setBulkAmount(Math.max(0, Math.min(11, Number(e.target.value) || 0)))}
+              onChange={(e) => {
+                const parsed = Number(e.target.value)
+                setBulkAmount(Number.isFinite(parsed) ? Math.max(0, Math.min(11, Math.trunc(parsed))) : 0)
+              }}
               className="h-10 font-mono font-bold"
             />
             <div className="flex flex-wrap gap-1.5">
-              {[5, 6, 7, 8, 9].map((preset) => (
+              {[0, 5, 6, 7, 8, 9].map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -620,14 +623,17 @@ export function AdminIcebergManager({
             <Input
               id="iceberg-threshold-input"
               type="number"
-              min={1}
+              min={0}
               max={12}
               value={bulkThreshold}
-              onChange={(e) => setBulkThreshold(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}
+              onChange={(e) => {
+                const parsed = Number(e.target.value)
+                setBulkThreshold(Number.isFinite(parsed) ? Math.max(0, Math.min(12, Math.trunc(parsed))) : 0)
+              }}
               className="h-10 font-mono font-bold"
             />
             <div className="flex flex-wrap gap-1.5">
-              {[2, 3, 4, 5].map((preset) => (
+              {[0, 2, 3, 4, 5].map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -639,7 +645,7 @@ export function AdminIcebergManager({
                       : "border-border/60 bg-secondary/50 text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  Every {preset}
+                  {preset === 0 ? "0 (Off)" : `Every ${preset}`}
                 </button>
               ))}
             </div>
@@ -652,11 +658,12 @@ export function AdminIcebergManager({
             <div className="grid grid-cols-2 gap-2">
               <Input
                 type="number"
-                min={1}
+                min={0}
                 max={10}
                 value={fluctuateMin}
                 onChange={(e) => {
-                  const val = Math.max(1, Math.min(10, Number(e.target.value) || 1))
+                  const parsed = Number(e.target.value)
+                  const val = Number.isFinite(parsed) ? Math.max(0, Math.min(10, Math.trunc(parsed))) : 0
                   setFluctuateMin(val)
                   if (val > fluctuateMax) setFluctuateMax(val)
                 }}
@@ -665,11 +672,14 @@ export function AdminIcebergManager({
               />
               <Input
                 type="number"
-                min={1}
+                min={0}
                 max={11}
                 value={fluctuateMax}
                 onChange={(e) => {
-                  const val = Math.max(fluctuateMin, Math.min(11, Number(e.target.value) || fluctuateMin))
+                  const parsed = Number(e.target.value)
+                  const val = Number.isFinite(parsed)
+                    ? Math.max(fluctuateMin, Math.min(11, Math.trunc(parsed)))
+                    : fluctuateMin
                   setFluctuateMax(val)
                 }}
                 aria-label="Fluctuate maximum amount"
@@ -940,19 +950,22 @@ export function AdminIcebergManager({
                       <span className="text-[11px] text-muted-foreground">Base:</span>
                       <Input
                         type="number"
-                        min={1}
+                        min={0}
                         max={Math.max(1, s.maxTeams - 1)}
                         value={draft.amount}
                         disabled={isPending || isRealFull}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value)
                           setRowDrafts((prev) => ({
                             ...prev,
                             [s.id]: {
                               ...draft,
-                              amount: Math.max(0, Math.min(s.maxTeams - 1, Number(e.target.value) || 0)),
+                              amount: Number.isFinite(parsed)
+                                ? Math.max(0, Math.min(s.maxTeams - 1, Math.trunc(parsed)))
+                                : 0,
                             },
                           }))
-                        }
+                        }}
                         aria-label={`Base Iceberg amount for ${s.title}`}
                         className="h-8 w-16 font-mono text-xs text-center"
                       />
@@ -962,19 +975,22 @@ export function AdminIcebergManager({
                       <span className="text-[11px] text-muted-foreground">Reset:</span>
                       <Input
                         type="number"
-                        min={1}
+                        min={0}
                         max={s.maxTeams}
                         value={draft.threshold}
                         disabled={isPending || isRealFull}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value)
                           setRowDrafts((prev) => ({
                             ...prev,
                             [s.id]: {
                               ...draft,
-                              threshold: Math.max(1, Math.min(s.maxTeams, Number(e.target.value) || 1)),
+                              threshold: Number.isFinite(parsed)
+                                ? Math.max(0, Math.min(s.maxTeams, Math.trunc(parsed)))
+                                : 0,
                             },
                           }))
-                        }
+                        }}
                         aria-label={`Reset threshold for ${s.title}`}
                         className="h-8 w-16 font-mono text-xs text-center"
                       />

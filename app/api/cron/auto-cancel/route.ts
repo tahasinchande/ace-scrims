@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto"
 import { NextResponse } from "next/server"
 import { autoCancelUnderfilledScrims } from "@/lib/not-hosted-service"
+import { pruneExpiredResults } from "@/lib/queries/results"
 import { getSessionUser } from "@/lib/session"
 import { isAdminOrOwner } from "@/lib/roles"
 
@@ -27,8 +28,14 @@ export async function GET(req: Request) {
       }
     }
 
-    const result = await autoCancelUnderfilledScrims()
-    return NextResponse.json(result, { headers: { "Cache-Control": "no-store, private" } })
+    const [result, resultsCleanup] = await Promise.all([
+      autoCancelUnderfilledScrims(),
+      pruneExpiredResults({ force: true }),
+    ])
+    return NextResponse.json(
+      { ...result, resultsCleanup },
+      { headers: { "Cache-Control": "no-store, private" } }
+    )
   } catch (err) {
     console.error("[API /api/cron/auto-cancel Error]:", err)
     return NextResponse.json(

@@ -838,8 +838,8 @@ export function PublishHistoryResultDialog({
     const wt = WINNER_TYPES.find((w) => w.id === typeId)
     if (wt) {
       setPlacement(String(wt.placement))
-      const pool = selectedScrim?.prizePoolBdt || 330
-      if (wt.defaultPrizePct > 0) {
+      const pool = selectedScrim?.prizePoolBdt ?? 330
+      if (wt.defaultPrizePct > 0 && pool > 0) {
         if (pool === 480) {
           if (wt.placement === 1) setPrizeBdt("180")
           else if (wt.placement === 2) setPrizeBdt("130")
@@ -977,10 +977,12 @@ export function PublishHistoryResultDialog({
               onChange={(val, target) => {
                 if (!val) return
                 setSelectedScrimId(val)
-                if (target?.prizePoolBdt) {
+                if (target?.prizePoolBdt !== undefined && target?.prizePoolBdt !== null) {
                   const wt = WINNER_TYPES.find((w) => w.id === winnerType)
                   if (wt && wt.defaultPrizePct > 0) {
-                    if (target.prizePoolBdt === 480) {
+                    if (target.prizePoolBdt === 0) {
+                      setPrizeBdt("0")
+                    } else if (target.prizePoolBdt === 480) {
                       if (wt.placement === 1) setPrizeBdt("180")
                       else if (wt.placement === 2) setPrizeBdt("130")
                       else if (wt.placement === 3) setPrizeBdt("100")

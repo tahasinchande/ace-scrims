@@ -2,9 +2,17 @@ import "server-only"
 
 import { db } from "@/lib/db"
 import { results, scrims } from "@/lib/db/schema"
-import { desc, eq, gte, lt, sql, and } from "drizzle-orm"
-import { getBangladeshActiveDate, isFridayScrimsActive, ALL_STANDARD_SCRIM_DEFINITIONS } from "./scrims"
+import { desc, eq, gte, lt, or, sql, and } from "drizzle-orm"
+import { getBangladeshActiveDate, ALL_STANDARD_SCRIM_DEFINITIONS } from "./scrims"
+import { findStandardScrimDefinition } from "@/lib/room-multiplier"
 import { resolveImageUrl, resolveImageUrls } from "@/lib/image-url"
+import { shiftYmdDate } from "@/lib/format"
+
+export const RESULT_RETENTION_DAYS = 3
+export const RESULT_RETENTION_MS = RESULT_RETENTION_DAYS * 24 * 60 * 60 * 1000
+
+const PRUNE_COOLDOWN_MS = 60_000
+let lastPruneTimestamp = 0
 
 export type ResultWithScrim = typeof results.$inferSelect & {
   scrimTitle: string | null
@@ -12,118 +20,119 @@ export type ResultWithScrim = typeof results.$inferSelect & {
   scrimMap: string | null
 }
 
-/** Helper to resolve scrim details from standard definitions if not found in db */
+export type ResultRetentionWindow = {
+  todayBd: string
+  cutoffTimestamp: Date
+  cutoffMatchDate: string
+  archiveDates: string[]
+}
+
+/**
+ * Computes the exact 3-day (72-hour) retention window anchored to Bangladesh Standard Time (Asia/Dhaka / UTC+6).
+ * Results older than 72 hours or whose scrim matchDate is older than 3 days are considered expired.
+ */
+export function getResultRetentionWindow(now: Date = new Date()): ResultRetentionWindow {
+  const todayBd = getBangladeshActiveDate(now)
+  const cutoffTimestamp = new Date(now.getTime() - RESULT_RETENTION_MS)
+  const cutoffMatchDate = shiftYmdDate(todayBd, -RESULT_RETENTION_DAYS)
+  const archiveDates = [
+    todayBd,
+    shiftYmdDate(todayBd, -1),
+    shiftYmdDate(todayBd, -2),
+  ]
+
+  return {
+    todayBd,
+    cutoffTimestamp,
+    cutoffMatchDate,
+    archiveDates,
+  }
+}
+
+/** Backwards-compatible helper returning the 3-day (72-hour) retention cutoff Date. */
+export async function getActiveResultCutoffDate(): Promise<Date> {
+  return getResultRetentionWindow().cutoffTimestamp
+}
+
+/** Helper to resolve scrim details from standard/multiplied definitions if not found in db */
 function resolveScrimDetails(scrimId: string | null) {
   if (!scrimId) return null
+  const exact = findStandardScrimDefinition(scrimId)
+  if (exact) return exact
   return ALL_STANDARD_SCRIM_DEFINITIONS.find(
     (d) => d.id === scrimId || d.slug === scrimId || scrimId.includes(d.slug)
   )
 }
 
-/** Compute the cutoff Date for public result retention (7:00 PM BD time cutoff on standard days, 3:00 PM BD time on Fridays) */
-export async function getActiveResultCutoffDate(): Promise<Date> {
-  const isFriday = await isFridayScrimsActive()
-  const activeDateStr = getBangladeshActiveDate() // e.g. "2026-08-12"
-  const [year, month, day] = activeDateStr.split("-").map(Number)
-  
-  // Friday first scrim: 3:00 PM BD time (UTC+6) = 09:00 UTC
-  // Daily first scrim: 7:00 PM BD time (UTC+6) = 13:00 UTC
-  const firstScrimUtcHour = isFriday ? 9 : 13
-  const todayFirstScrimTime = new Date(Date.UTC(year, month - 1, day, firstScrimUtcHour, 0, 0))
+/**
+ * Automatically deletes published results older than 3 days (72 hours) from the results table.
+ * Strictly leaves bookings, payments, scrims, and Historical Data intact.
+ * Uses a lightweight 60-second cooldown during regular reads unless `{ force: true }` is passed.
+ */
+export async function pruneExpiredResults(options?: { force?: boolean }): Promise<{
+  ok: boolean
+  deletedCount: number
+  skipped?: boolean
+  cutoffDate: string
+}> {
   const now = new Date()
-  
-  // If current time is before 1st scrim start time today, cutoff is yesterday's 1st scrim start time
-  if (now.getTime() < todayFirstScrimTime.getTime()) {
-    todayFirstScrimTime.setUTCDate(todayFirstScrimTime.getUTCDate() - 1)
+  const { cutoffTimestamp, cutoffMatchDate } = getResultRetentionWindow(now)
+
+  if (!options?.force && now.getTime() - lastPruneTimestamp < PRUNE_COOLDOWN_MS) {
+    return {
+      ok: true,
+      deletedCount: 0,
+      skipped: true,
+      cutoffDate: cutoffMatchDate,
+    }
   }
-  return todayFirstScrimTime
-}
 
-/** Automatically delete previous day results once the 1st scrim of today starts */
-export async function pruneOldResultsAtScrimStartTime() {
   try {
-    const isFriday = await isFridayScrimsActive()
-    const activeDateStr = getBangladeshActiveDate()
-    const [year, month, day] = activeDateStr.split("-").map(Number)
-    const firstScrimUtcHour = isFriday ? 9 : 13
-    const todayFirstScrimTime = new Date(Date.UTC(year, month - 1, day, firstScrimUtcHour, 0, 0))
-    const now = new Date()
+    lastPruneTimestamp = now.getTime()
+    const deleted = await db
+      .delete(results)
+      .where(or(lt(results.createdAt, cutoffTimestamp), lt(results.matchDate, cutoffMatchDate)))
+      .returning({ id: results.id })
 
-    // When the 1st scrim of the day starts (7 PM daily, 3 PM Friday), delete results created before that
-    if (now.getTime() >= todayFirstScrimTime.getTime()) {
-      await db.delete(results).where(lt(results.createdAt, todayFirstScrimTime))
+    if (deleted.length > 0) {
+      console.log(
+        `[Results Auto-Cleanup] Purged ${deleted.length} expired result(s) older than ${RESULT_RETENTION_DAYS} days (cutoff ${cutoffMatchDate}).`
+      )
+    }
+
+    return {
+      ok: true,
+      deletedCount: deleted.length,
+      cutoffDate: cutoffMatchDate,
     }
   } catch (err) {
-    console.warn("[Results Pruning] Error pruning previous day results:", err)
+    console.warn("[Results Auto-Cleanup] Error pruning expired results:", err)
+    return {
+      ok: false,
+      deletedCount: 0,
+      cutoffDate: cutoffMatchDate,
+    }
   }
 }
 
-export async function getRecentResults(limit = 50, includeHistorical = false): Promise<ResultWithScrim[]> {
+/** Backwards-compatible alias for legacy callers. */
+export const pruneOldResultsAtScrimStartTime = pruneExpiredResults
+
+export async function getRecentResults(
+  limit = 150,
+  _includeHistorical = false
+): Promise<ResultWithScrim[]> {
   try {
-    await pruneOldResultsAtScrimStartTime()
-    const cutoff = await getActiveResultCutoffDate()
-    
-    let query = db
-      .select({
-        result: results,
-        scrimTitle: scrims.title,
-        scrimTime: scrims.startTime,
-        scrimMap: scrims.map,
-      })
-      .from(results)
-      .leftJoin(scrims, eq(results.scrimId, scrims.id))
+    await pruneExpiredResults()
+    const { cutoffTimestamp, cutoffMatchDate } = getResultRetentionWindow()
 
-    const notTrashed = and(eq(results.isTrashed, false), sql`${results.deletedAt} IS NULL`)
+    const notTrashedAndFresh = and(
+      eq(results.isTrashed, false),
+      sql`${results.deletedAt} IS NULL`,
+      gte(results.createdAt, cutoffTimestamp),
+      gte(results.matchDate, cutoffMatchDate)
+    )
 
-    if (!includeHistorical) {
-      query = query.where(and(notTrashed, gte(results.createdAt, cutoff))) as typeof query
-    } else {
-      query = query.where(notTrashed) as typeof query
-    }
-
-    const rows = await query
-      .orderBy(desc(results.createdAt))
-      .limit(limit)
-
-    const list = rows.map((r) => {
-      let title = r.scrimTitle
-      let time = r.scrimTime
-      let map = r.scrimMap
-
-      if ((!title || !time) && r.result.scrimId) {
-        const def = resolveScrimDetails(r.result.scrimId)
-        if (def) {
-          if (!title) title = def.name
-          if (!time) time = def.time
-          if (!map) map = def.map
-        }
-      }
-
-      const normalizedScreenshot = resolveImageUrl(r.result.screenshotUrl, "")
-      const normalizedImgs = resolveImageUrls(r.result.imageUrls as string[])
-
-      return {
-        ...r.result,
-        screenshotUrl: normalizedScreenshot || (normalizedImgs[0] ?? null),
-        imageUrls: normalizedImgs.length > 0 ? normalizedImgs : normalizedScreenshot ? [normalizedScreenshot] : [],
-        scrimTitle: title,
-        scrimTime: time,
-        scrimMap: map,
-      }
-    })
-    
-    if (list.length === 0) {
-      return []
-    }
-    return list
-  } catch (err) {
-    console.warn("[Queries] Database error in getRecentResults:", err)
-    return []
-  }
-}
-
-export async function getResultsByScrimId(scrimId: string): Promise<ResultWithScrim[]> {
-  try {
     const rows = await db
       .select({
         result: results,
@@ -133,8 +142,9 @@ export async function getResultsByScrimId(scrimId: string): Promise<ResultWithSc
       })
       .from(results)
       .leftJoin(scrims, eq(results.scrimId, scrims.id))
-      .where(and(eq(results.scrimId, scrimId), eq(results.isTrashed, false), sql`${results.deletedAt} IS NULL`))
-      .orderBy(desc(results.createdAt))
+      .where(notTrashedAndFresh)
+      .orderBy(desc(results.matchDate), desc(results.createdAt))
+      .limit(limit)
 
     return rows.map((r) => {
       let title = r.scrimTitle
@@ -156,7 +166,74 @@ export async function getResultsByScrimId(scrimId: string): Promise<ResultWithSc
       return {
         ...r.result,
         screenshotUrl: normalizedScreenshot || (normalizedImgs[0] ?? null),
-        imageUrls: normalizedImgs.length > 0 ? normalizedImgs : normalizedScreenshot ? [normalizedScreenshot] : [],
+        imageUrls:
+          normalizedImgs.length > 0
+            ? normalizedImgs
+            : normalizedScreenshot
+              ? [normalizedScreenshot]
+              : [],
+        scrimTitle: title,
+        scrimTime: time,
+        scrimMap: map,
+      }
+    })
+  } catch (err) {
+    console.warn("[Queries] Database error in getRecentResults:", err)
+    return []
+  }
+}
+
+export async function getResultsByScrimId(scrimId: string): Promise<ResultWithScrim[]> {
+  try {
+    await pruneExpiredResults()
+    const { cutoffTimestamp, cutoffMatchDate } = getResultRetentionWindow()
+
+    const rows = await db
+      .select({
+        result: results,
+        scrimTitle: scrims.title,
+        scrimTime: scrims.startTime,
+        scrimMap: scrims.map,
+      })
+      .from(results)
+      .leftJoin(scrims, eq(results.scrimId, scrims.id))
+      .where(
+        and(
+          eq(results.scrimId, scrimId),
+          eq(results.isTrashed, false),
+          sql`${results.deletedAt} IS NULL`,
+          gte(results.createdAt, cutoffTimestamp),
+          gte(results.matchDate, cutoffMatchDate)
+        )
+      )
+      .orderBy(desc(results.matchDate), desc(results.createdAt))
+
+    return rows.map((r) => {
+      let title = r.scrimTitle
+      let time = r.scrimTime
+      let map = r.scrimMap
+
+      if ((!title || !time) && r.result.scrimId) {
+        const def = resolveScrimDetails(r.result.scrimId)
+        if (def) {
+          if (!title) title = def.name
+          if (!time) time = def.time
+          if (!map) map = def.map
+        }
+      }
+
+      const normalizedScreenshot = resolveImageUrl(r.result.screenshotUrl, "")
+      const normalizedImgs = resolveImageUrls(r.result.imageUrls as string[])
+
+      return {
+        ...r.result,
+        screenshotUrl: normalizedScreenshot || (normalizedImgs[0] ?? null),
+        imageUrls:
+          normalizedImgs.length > 0
+            ? normalizedImgs
+            : normalizedScreenshot
+              ? [normalizedScreenshot]
+              : [],
         scrimTitle: title,
         scrimTime: time,
         scrimMap: map,
@@ -177,6 +254,9 @@ export type LeaderboardEntry = {
 
 export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
   try {
+    await pruneExpiredResults()
+    const { cutoffTimestamp, cutoffMatchDate } = getResultRetentionWindow()
+
     const rows = await db
       .select({
         teamName: results.winningTeam,
@@ -185,7 +265,14 @@ export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
         totalPrizeBdt: sql<number>`COALESCE(SUM(${results.prizeBdt}), 0)::int`,
       })
       .from(results)
-      .where(and(eq(results.isTrashed, false), sql`${results.deletedAt} IS NULL`))
+      .where(
+        and(
+          eq(results.isTrashed, false),
+          sql`${results.deletedAt} IS NULL`,
+          gte(results.createdAt, cutoffTimestamp),
+          gte(results.matchDate, cutoffMatchDate)
+        )
+      )
       .groupBy(results.winningTeam)
       .orderBy(
         sql`COUNT(*) FILTER (WHERE ${results.placement} = 1) DESC`,
@@ -198,5 +285,3 @@ export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
     return []
   }
 }
-
-

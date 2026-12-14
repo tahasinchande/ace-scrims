@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ShieldCheck, Loader2, Eye, EyeOff, Lock } from "lucide-react"
 import { RushXBrandLogo } from "@/components/site/brand-logo"
+import { isStaffRole } from "@/lib/roles"
 
 export default function StaffLoginPage() {
   const router = useRouter()
@@ -79,7 +80,7 @@ export default function StaffLoginPage() {
       const sessionRes = await authClient.getSession()
       const role = (sessionRes?.data?.user as any)?.role
 
-      if (role !== "admin" && role !== "moderator") {
+      if (!isStaffRole(role)) {
         await authClient.signOut()
         setError("Access Denied: This account is not registered as RushX Organization Staff.")
         setLoading(false)
