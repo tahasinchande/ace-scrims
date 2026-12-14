@@ -5,6 +5,11 @@ import { HEX_COLOR_RE, normalizeHexColor } from "@/lib/background-config"
 export const TOP_AD_ACCENTS = ["amber", "blue", "cyan", "violet", "crimson", "emerald"] as const
 export type TopAdAccent = (typeof TOP_AD_ACCENTS)[number]
 
+export const TOP_AD_COUNTDOWN_MODES = ["fixed", "daily"] as const
+export type TopAdCountdownMode = (typeof TOP_AD_COUNTDOWN_MODES)[number]
+
+export const TIME_24H_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+
 export interface TopAdConfig {
   enabled: boolean
   badge: string
@@ -17,7 +22,15 @@ export interface TopAdConfig {
   highlightText: string
   ctaLabel: string
   ctaUrl: string
+  /** "fixed" uses countdownEnd ISO date; "daily" uses recurring dailyCutoffTime / dailyReappearTime */
+  countdownMode: TopAdCountdownMode
   countdownEnd: string
+  /** Daily cutoff time in HH:MM (24h), e.g. "22:00" (10:00 PM) */
+  dailyCutoffTime: string
+  /** Daily re-appear / registration start time in HH:MM (24h), e.g. "00:00" (12:00 AM) */
+  dailyReappearTime: string
+  /** IANA timezone for daily recurring window (defaults to Asia/Dhaka, UTC+6) */
+  dailyTimezone: string
   startsAt: string
   endsAt: string
   dismissible: boolean
@@ -32,6 +45,12 @@ export interface TopAdCountdownParts {
   hasDays: boolean
 }
 
+export interface DailyAdWindowState {
+  active: boolean
+  remainingMs: number
+  nextReappearMs: number
+}
+
 export const DEFAULT_TOP_AD_CONFIG: TopAdConfig = {
   enabled: false,
   badge: "LIMITED OFFER",
@@ -42,7 +61,11 @@ export const DEFAULT_TOP_AD_CONFIG: TopAdConfig = {
   highlightText: "",
   ctaLabel: "Book Now",
   ctaUrl: "/scrims",
+  countdownMode: "fixed",
   countdownEnd: "",
+  dailyCutoffTime: "22:00",
+  dailyReappearTime: "00:00",
+  dailyTimezone: "Asia/Dhaka",
   startsAt: "",
   endsAt: "",
   dismissible: true,
@@ -53,6 +76,110 @@ function isValidOptionalIsoDate(val: string): boolean {
   if (!val) return true
   const ms = Date.parse(val)
   return Number.isFinite(ms)
+}
+
+function isValidTimezone(tz: string): boolean {
+  if (!tz) return false
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: tz }).format(new Date())
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function parseTimeToSeconds(hhmm: string, fallbackSec: number): number {
+  if (!TIME_24H_RE.test(hhmm)) return fallbackSec
+  const [hStr, mStr] = hhmm.split(":")
+  return Number(hStr) * 3600 + Number(mStr) * 60
+}
+
+function getWallClockSecondsInZone(nowMs: number, timeZone: string): number {
+  const safeTz = isValidTimezone(timeZone) ? timeZone : "Asia/Dhaka"
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: safeTz,
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(new Date(nowMs))
+
+    const getNum = (type: string) => {
+      const raw = parts.find((p) => p.type === type)?.value ?? "0"
+      const parsed = Number(raw)
+      return Number.isFinite(parsed) ? parsed : 0
+    }
+    const hour = getNum("hour") % 24
+    const minute = getNum("minute")
+    const second = getNum("second")
+    return hour * 3600 + minute * 60 + second
+  } catch {
+    // Fallback to Bangladesh Standard Time (UTC+6)
+    const bst = new Date(nowMs + 6 * 3600 * 1000)
+    return bst.getUTCHours() * 3600 + bst.getUTCMinutes() * 60 + bst.getUTCSeconds()
+  }
+}
+
+/**
+ * Evaluates whether a Daily Recurring Countdown ad is currently inside its active window
+ * `[dailyReappearTime, dailyCutoffTime)` in `dailyTimezone`, plus milliseconds remaining
+ * until the daily cutoff (or until the next cycle reappears).
+ */
+export function evaluateDailyAdWindow(
+  config: Pick<TopAdConfig, "dailyCutoffTime" | "dailyReappearTime" | "dailyTimezone">,
+  nowMs: number
+): DailyAdWindowState {
+  const reappearSec = parseTimeToSeconds(config.dailyReappearTime || "00:00", 0)
+  const cutoffSec = parseTimeToSeconds(config.dailyCutoffTime || "22:00", 22 * 3600)
+  const nowSec = getWallClockSecondsInZone(nowMs, config.dailyTimezone || "Asia/Dhaka")
+  const subSecondMs = ((nowMs % 1000) + 1000) % 1000
+
+  if (reappearSec === cutoffSec) {
+    const diffSec = (cutoffSec - nowSec + 86400) % 86400 || 86400
+    return {
+      active: true,
+      remainingMs: Math.max(1000, diffSec * 1000 - subSecondMs),
+      nextReappearMs: 0,
+    }
+  }
+
+  if (reappearSec < cutoffSec) {
+    // Standard same-day window, e.g. 00:00 -> 22:00
+    if (nowSec >= reappearSec && nowSec < cutoffSec) {
+      const remainingSec = cutoffSec - nowSec
+      return {
+        active: true,
+        remainingMs: Math.max(0, remainingSec * 1000 - subSecondMs),
+        nextReappearMs: 0,
+      }
+    }
+    const waitSec =
+      nowSec < reappearSec ? reappearSec - nowSec : 86400 - nowSec + reappearSec
+    return {
+      active: false,
+      remainingMs: 0,
+      nextReappearMs: Math.max(0, waitSec * 1000 - subSecondMs),
+    }
+  }
+
+  // Overnight window, e.g. 18:00 -> 02:00
+  if (nowSec >= reappearSec || nowSec < cutoffSec) {
+    const remainingSec =
+      nowSec < cutoffSec ? cutoffSec - nowSec : 86400 - nowSec + cutoffSec
+    return {
+      active: true,
+      remainingMs: Math.max(0, remainingSec * 1000 - subSecondMs),
+      nextReappearMs: 0,
+    }
+  }
+
+  const waitSec = reappearSec - nowSec
+  return {
+    active: false,
+    remainingMs: 0,
+    nextReappearMs: Math.max(0, waitSec * 1000 - subSecondMs),
+  }
 }
 
 export const topAdConfigSchema = z
@@ -85,12 +212,35 @@ export const topAdConfigSchema = z
       .refine((v) => v.length === 0 || isSafeHttpOrRelativeUrl(v), {
         message: "Destination link must start with https://, http://, or /",
       }),
+    countdownMode: z.enum(TOP_AD_COUNTDOWN_MODES).default("fixed"),
     countdownEnd: z
       .string()
       .trim()
       .max(64)
       .default("")
       .refine(isValidOptionalIsoDate, { message: "Invalid countdown end date/time" }),
+    dailyCutoffTime: z
+      .string()
+      .trim()
+      .default("22:00")
+      .refine((v) => TIME_24H_RE.test(v), {
+        message: "Daily cutoff time must be in HH:MM (24-hour) format.",
+      }),
+    dailyReappearTime: z
+      .string()
+      .trim()
+      .default("00:00")
+      .refine((v) => TIME_24H_RE.test(v), {
+        message: "Daily reappear time must be in HH:MM (24-hour) format.",
+      }),
+    dailyTimezone: z
+      .string()
+      .trim()
+      .max(64)
+      .default("Asia/Dhaka")
+      .refine(isValidTimezone, {
+        message: "Please choose a valid timezone (e.g. Asia/Dhaka).",
+      }),
     startsAt: z
       .string()
       .trim()
@@ -141,7 +291,6 @@ export function parseTopAdConfig(
       const safe = topAdConfigSchema.safeParse({
         ...DEFAULT_TOP_AD_CONFIG,
         ...(parsed && typeof parsed === "object" ? parsed : {}),
-        // Default matchBackground to true for any pre-existing configs that didn't store this key
         matchBackground:
           parsed && typeof parsed === "object" && typeof parsed.matchBackground === "boolean"
             ? parsed.matchBackground
@@ -150,7 +299,31 @@ export function parseTopAdConfig(
           parsed && typeof parsed === "object" && typeof parsed.customColor === "string"
             ? parsed.customColor
             : "",
-        // Allow loading disabled drafts even if text is empty
+        countdownMode:
+          parsed && typeof parsed === "object" && parsed.countdownMode === "daily"
+            ? "daily"
+            : "fixed",
+        dailyCutoffTime:
+          parsed &&
+          typeof parsed === "object" &&
+          typeof parsed.dailyCutoffTime === "string" &&
+          TIME_24H_RE.test(parsed.dailyCutoffTime)
+            ? parsed.dailyCutoffTime
+            : DEFAULT_TOP_AD_CONFIG.dailyCutoffTime,
+        dailyReappearTime:
+          parsed &&
+          typeof parsed === "object" &&
+          typeof parsed.dailyReappearTime === "string" &&
+          TIME_24H_RE.test(parsed.dailyReappearTime)
+            ? parsed.dailyReappearTime
+            : DEFAULT_TOP_AD_CONFIG.dailyReappearTime,
+        dailyTimezone:
+          parsed &&
+          typeof parsed === "object" &&
+          typeof parsed.dailyTimezone === "string" &&
+          isValidTimezone(parsed.dailyTimezone)
+            ? parsed.dailyTimezone
+            : DEFAULT_TOP_AD_CONFIG.dailyTimezone,
         enabled: Boolean(parsed?.enabled) && Boolean(String(parsed?.text || "").trim()),
       })
       if (safe.success) {
@@ -198,11 +371,15 @@ export function isTopAdActiveNow(config: TopAdConfig, nowMs: number = Date.now()
     const endMs = Date.parse(config.endsAt)
     if (Number.isFinite(endMs) && nowMs >= endMs) return false
   }
+  if (config.countdownMode === "daily") {
+    const dailyWindow = evaluateDailyAdWindow(config, nowMs)
+    if (!dailyWindow.active || dailyWindow.remainingMs <= 0) return false
+  }
   return true
 }
 
 /**
- * Splits remaining milliseconds into DeepCharts-style segmented tabular countdown parts.
+ * Splits remaining milliseconds into segmented tabular countdown parts.
  * Returns null once expired.
  */
 export function getTopAdCountdownParts(remainingMs: number): TopAdCountdownParts | null {

@@ -9,7 +9,11 @@ import {
   parseBackgroundThemeConfig,
   type BackgroundThemeConfig,
 } from "@/lib/background-config"
-import { parseRoomMultiplier } from "@/lib/room-multiplier"
+import {
+  parseChampionRushRoomWhatsappLinks,
+  parseRoomMultiplier,
+  type ChampionRushRoomWhatsappMap,
+} from "@/lib/room-multiplier"
 import {
   DEFAULT_SCHEDULE_OVERRIDE_CONFIG,
   parseScheduleOverrideConfig,
@@ -27,6 +31,7 @@ export type PublicSiteSettings = {
   supportWhatsapp: string
   championRushWhatsappUrl: string
   championRush3pmWhatsappUrl: string
+  championRushRoomWhatsappLinks: ChampionRushRoomWhatsappMap
   supportKoriUrl: string
   showRoom2: boolean
   roomMultiplier: number
@@ -69,6 +74,9 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
       supportWhatsapp: getLink("support_whatsapp", "+8801831510108"),
       championRushWhatsappUrl: getLink("champion_rush_whatsapp_url", "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"),
       championRush3pmWhatsappUrl: getLink("champion_rush_3pm_whatsapp_url", "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"),
+      championRushRoomWhatsappLinks: parseChampionRushRoomWhatsappLinks(
+        map.champion_rush_room_whatsapp_links
+      ),
       supportKoriUrl: getLink("support_kori_url", "https://www.supportkori.com/rushxorg"),
       showRoom2: roomMultiplier >= 2,
       roomMultiplier,
@@ -96,6 +104,7 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
       supportWhatsapp: "+8801831510108",
       championRushWhatsappUrl: "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V",
       championRush3pmWhatsappUrl: "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V",
+      championRushRoomWhatsappLinks: {},
       supportKoriUrl: "https://www.supportkori.com/rushxorg",
       showRoom2: false,
       roomMultiplier: 1,

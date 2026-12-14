@@ -5,9 +5,16 @@ import { saveAllSiteSettings } from "@/app/actions/admin"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Loader2, Coffee, X } from "lucide-react"
+import { Loader2, Coffee, X, Plus, Trash2, Layers } from "lucide-react"
 import { toast } from "sonner"
 import { useLanguage } from "@/lib/language"
+import {
+  buildExpectedChampionRushExtraRoomNames,
+  clampRoomMultiplier,
+  MAX_ROOM_MULTIPLIER,
+  MIN_ROOM_MULTIPLIER,
+  type ChampionRushRoomWhatsappMap,
+} from "@/lib/room-multiplier"
 
 function ClearableUrlField({
   id,
@@ -60,8 +67,10 @@ export function SiteSettingsForm({
   supportWhatsapp = "",
   championRushWhatsappUrl = "",
   championRush3pmWhatsappUrl = "",
+  championRushRoomWhatsappLinks = {},
   supportKoriUrl = "",
   showRoom2,
+  roomMultiplier,
   maintenanceMode,
   staffPortalPath,
   fridayScrimsOverride = "auto",
@@ -81,8 +90,10 @@ export function SiteSettingsForm({
   supportWhatsapp?: string
   championRushWhatsappUrl?: string
   championRush3pmWhatsappUrl?: string
+  championRushRoomWhatsappLinks?: ChampionRushRoomWhatsappMap
   supportKoriUrl?: string
   showRoom2: boolean
+  roomMultiplier?: number
   maintenanceMode: boolean
   staffPortalPath: string
   fridayScrimsOverride?: string
@@ -103,8 +114,15 @@ export function SiteSettingsForm({
   const [supportWa, setSupportWa] = useState(supportWhatsapp ?? "")
   const [championWhatsapp, setChampionWhatsapp] = useState(championRushWhatsappUrl ?? "")
   const [champion3pmWhatsapp, setChampion3pmWhatsapp] = useState(championRush3pmWhatsappUrl ?? "")
+  const [extraRoomLinks, setExtraRoomLinks] = useState<ChampionRushRoomWhatsappMap>(
+    championRushRoomWhatsappLinks ?? {}
+  )
+  const [newRoomName, setNewRoomName] = useState("")
+  const [newRoomUrl, setNewRoomUrl] = useState("")
   const [supportKori, setSupportKori] = useState(supportKoriUrl ?? "")
-  const [room2Enabled, setRoom2Enabled] = useState(showRoom2)
+  const [multiplier, setMultiplier] = useState<number>(
+    clampRoomMultiplier(roomMultiplier ?? (showRoom2 ? 2 : 1))
+  )
   const [maintEnabled, setMaintEnabled] = useState(maintenanceMode)
   const [staffPath, setStaffPath] = useState(staffPortalPath)
   const [fridayMode, setFridayMode] = useState(fridayScrimsOverride)
@@ -115,9 +133,53 @@ export function SiteSettingsForm({
   const [scHighlightNote, setScHighlightNote] = useState(showcaseHighlightNote)
   const [isPending, startTransition] = useTransition()
 
+  const expectedExtraRooms = buildExpectedChampionRushExtraRoomNames(multiplier)
+  const expectedLowerSet = new Set(expectedExtraRooms.map((n) => n.toLowerCase()))
+  const customExtraEntries = Object.entries(extraRoomLinks).filter(
+    ([roomName]) => !expectedLowerSet.has(roomName.trim().toLowerCase())
+  )
+
+  function setExtraRoomLink(roomName: string, url: string) {
+    setExtraRoomLinks((prev) => {
+      const next = { ...prev }
+      if (url.trim().length === 0) {
+        delete next[roomName]
+      } else {
+        next[roomName] = url
+      }
+      return next
+    })
+  }
+
+  function handleAddCustomRoomLink() {
+    const cleanName = newRoomName.trim()
+    const cleanUrl = newRoomUrl.trim()
+    if (!cleanName) {
+      toast.error("Enter a Champion Rush room name (e.g. 10 PM Champion Rush ROOM 3).")
+      return
+    }
+    if (!cleanUrl) {
+      toast.error("Enter a WhatsApp Channel URL for this room.")
+      return
+    }
+    setExtraRoomLinks((prev) => ({ ...prev, [cleanName]: cleanUrl }))
+    setNewRoomName("")
+    setNewRoomUrl("")
+    toast.success(`Added WhatsApp channel link for "${cleanName}". Click Save Settings to publish.`)
+  }
+
   function save() {
     startTransition(async () => {
       try {
+        const cleanedExtraLinks: ChampionRushRoomWhatsappMap = {}
+        for (const [k, v] of Object.entries(extraRoomLinks)) {
+          const cleanKey = k.trim()
+          const cleanVal = (v || "").trim()
+          if (cleanKey && cleanVal) {
+            cleanedExtraLinks[cleanKey] = cleanVal
+          }
+        }
+        const safeMult = clampRoomMultiplier(multiplier)
         const res = await saveAllSiteSettings({
           discord_url: discord.trim(),
           facebook_url: facebook.trim(),
@@ -129,8 +191,10 @@ export function SiteSettingsForm({
           support_whatsapp: supportWa.trim(),
           champion_rush_whatsapp_url: championWhatsapp.trim(),
           champion_rush_3pm_whatsapp_url: champion3pmWhatsapp.trim(),
+          champion_rush_room_whatsapp_links: JSON.stringify(cleanedExtraLinks),
           support_kori_url: supportKori.trim(),
-          show_room2: room2Enabled ? "true" : "false",
+          room_multiplier: String(safeMult),
+          show_room2: safeMult >= 2 ? "true" : "false",
           maintenance_mode: maintEnabled ? "true" : "false",
           staff_portal_path: staffPath.trim() || "/staff-login",
           friday_scrims_override: fridayMode,
@@ -434,6 +498,135 @@ export function SiteSettingsForm({
         </p>
       </div>
 
+      {/* Dynamic Extra Champion Rush Room WhatsApp Channel Links (Room Multiplier 2..N & Custom Rooms) */}
+      <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Layers className="size-4 text-emerald-400" />
+            <h3 className="font-display text-sm font-bold uppercase tracking-wide text-emerald-400">
+              Extra Champion Rush Room WhatsApp Links (Room Multiplier)
+            </h3>
+          </div>
+          <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+            Active Multiplier: {multiplier}x
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Automatically adds a dedicated WhatsApp Channel URL field for every extra Champion Rush room created by the Room Multiplier (Room 2, Room 3, etc.). Leave any extra room blank to fall back to the default 3 PM or 10 PM Champion Rush channel above.
+        </p>
+
+        {expectedExtraRooms.length > 0 ? (
+          <div className="grid grid-cols-1 gap-3">
+            {expectedExtraRooms.map((roomName) => {
+              const existingKey =
+                Object.keys(extraRoomLinks).find(
+                  (k) => k.trim().toLowerCase() === roomName.toLowerCase()
+                ) ?? roomName
+              const val = extraRoomLinks[existingKey] ?? ""
+              return (
+                <div
+                  key={roomName}
+                  className="flex flex-col gap-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3"
+                >
+                  <Label
+                    htmlFor={`cr-extra-${roomName}`}
+                    className="text-xs font-bold uppercase tracking-wide text-emerald-300"
+                  >
+                    {roomName} — WhatsApp Channel Link
+                  </Label>
+                  <ClearableUrlField
+                    id={`cr-extra-${roomName}`}
+                    value={val}
+                    onChange={(next) => {
+                      setExtraRoomLinks((prev) => {
+                        const updated = { ...prev }
+                        if (existingKey !== roomName) delete updated[existingKey]
+                        if (next.trim().length === 0) {
+                          delete updated[roomName]
+                        } else {
+                          updated[roomName] = next
+                        }
+                        return updated
+                      })
+                    }}
+                    placeholder={`https://whatsapp.com/channel/... (defaults to primary ${roomName.startsWith("3 PM") ? "3 PM" : "10 PM"} link)`}
+                    className="border-emerald-500/30 focus-visible:ring-emerald-500"
+                  />
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3.5 py-3 text-xs text-muted-foreground">
+            Room Multiplier is currently set to <strong className="text-foreground">1x</strong>. Increase the Room Multiplier below (or on Admin → Scrims) to automatically generate Room 2, Room 3, etc. WhatsApp link fields here, or add a custom room mapping below.
+          </div>
+        )}
+
+        {/* Any extra custom-named rooms */}
+        {customExtraEntries.length > 0 && (
+          <div className="space-y-2.5 pt-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Custom Champion Rush Room Links
+            </p>
+            {customExtraEntries.map(([roomName, roomUrl]) => (
+              <div
+                key={roomName}
+                className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground">{roomName}</span>
+                  <button
+                    type="button"
+                    onClick={() => setExtraRoomLink(roomName, "")}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="size-3" /> Remove
+                  </button>
+                </div>
+                <ClearableUrlField
+                  id={`cr-custom-${roomName}`}
+                  value={roomUrl}
+                  onChange={(next) => setExtraRoomLink(roomName, next)}
+                  placeholder="https://whatsapp.com/channel/..."
+                  className="border-emerald-500/30 focus-visible:ring-emerald-500"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Add Custom Room Link */}
+        <div className="rounded-xl border border-white/10 bg-[#050914]/50 p-3 space-y-2.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Add Custom Champion Rush Room Link
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2">
+            <Input
+              value={newRoomName}
+              onChange={(e) => setNewRoomName(e.target.value)}
+              placeholder="Room name (e.g. 10 PM Champion Rush ROOM 4)"
+              className="text-xs"
+            />
+            <Input
+              type="url"
+              value={newRoomUrl}
+              onChange={(e) => setNewRoomUrl(e.target.value)}
+              placeholder="https://whatsapp.com/channel/..."
+              className="text-xs"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleAddCustomRoomLink}
+              className="border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15"
+            >
+              <Plus className="mr-1 size-3.5" /> Add
+            </Button>
+          </div>
+        </div>
+      </div>
+
       {/* Staff Portal Configuration */}
       <div className="flex flex-col gap-2 border-t border-white/[0.08] pt-4">
         <Label htmlFor="staff-portal-path" className="font-display uppercase text-sm font-bold">
@@ -501,20 +694,35 @@ export function SiteSettingsForm({
           </div>
         </div>
 
-        <label className="dc-metric-cell flex items-center justify-between gap-3 rounded-xl p-3.5 cursor-pointer">
-          <div className="flex flex-col min-w-0">
-            <span className="font-semibold text-sm">Room 2 Lobbies (Public Visibility)</span>
-            <span className="text-xs text-muted-foreground">
-              When disabled, Room 2 scrims are hidden from public views (Visible only to Admin/Moderators).
+        <div className="dc-metric-cell flex flex-col gap-3 rounded-xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col min-w-0">
+              <span className="font-semibold text-sm">Room Multiplier (Public Active Room Copies)</span>
+              <span className="text-xs text-muted-foreground">
+                Controls how many room tiers (1x–10x) run simultaneously across Daily &amp; Friday Scrims. Selecting 2x or higher automatically reveals dedicated Champion Rush WhatsApp link inputs above.
+              </span>
+            </div>
+            <span className="rounded-full bg-primary/20 px-2.5 py-0.5 text-xs font-bold uppercase text-primary">
+              {multiplier} {multiplier === 1 ? "Room" : "Rooms"}
             </span>
           </div>
-          <input
-            type="checkbox"
-            checked={room2Enabled}
-            onChange={(e) => setRoom2Enabled(e.target.checked)}
-            className="size-5 shrink-0 rounded border-input bg-background accent-primary"
-          />
-        </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {Array.from({ length: MAX_ROOM_MULTIPLIER - MIN_ROOM_MULTIPLIER + 1 }, (_, i) => i + MIN_ROOM_MULTIPLIER).map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setMultiplier(n)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  multiplier === n
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-white/10 bg-[#050914]/60 text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+                }`}
+              >
+                {n}x
+              </button>
+            ))}
+          </div>
+        </div>
 
         <label className="flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 cursor-pointer">
           <div className="flex flex-col min-w-0">

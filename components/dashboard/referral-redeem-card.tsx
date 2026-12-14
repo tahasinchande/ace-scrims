@@ -14,6 +14,7 @@ type Props = {
   referredByCode: string | null
   referredByType: string | null
   canRedeem: boolean
+  anyReferralEnabled?: boolean
   windowExpired: boolean
   windowEndsAt: string | null
   compact?: boolean
@@ -35,6 +36,7 @@ export function ReferralRedeemCard({
   referredByCode: initialCode,
   referredByType: initialType,
   canRedeem: initialCanRedeem,
+  anyReferralEnabled = true,
   windowExpired: initialWindowExpired,
   windowEndsAt,
   compact = false,
@@ -97,7 +99,13 @@ export function ReferralRedeemCard({
             <CheckCircle2 className="size-4 shrink-0" />
             <span className="font-semibold text-foreground">
               {redeemedCode
-                ? `Referral Code Applied: ${redeemedCode} (${redeemedType === "creator" ? "Creator" : "Player"})`
+                ? `Referral Code Applied: ${redeemedCode} (${
+                    redeemedType === "creator"
+                      ? "Creator"
+                      : redeemedType === "partnership"
+                        ? "Partnership"
+                        : "Player"
+                  })`
                 : "Referral Redemption Used"}
             </span>
           </div>
@@ -108,6 +116,10 @@ export function ReferralRedeemCard({
         </div>
       </div>
     )
+  }
+
+  if (!anyReferralEnabled) {
+    return null
   }
 
   if (!showForm) {

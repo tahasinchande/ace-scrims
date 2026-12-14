@@ -4,6 +4,10 @@ import { db, ensureSchemaReady } from "@/lib/db"
 import { bookings, payments, scrims, results, notifications, settings, reports } from "@/lib/db/schema"
 import { and, or, desc, eq, inArray, sql } from "drizzle-orm"
 import { scrimStartDate } from "@/lib/format"
+import {
+  parseChampionRushRoomWhatsappLinks,
+  type ChampionRushRoomWhatsappMap,
+} from "@/lib/room-multiplier"
 
 export async function getMainWhatsappUrl(): Promise<string> {
   try {
@@ -39,6 +43,22 @@ export async function getChampionRush3pmWhatsappUrl(): Promise<string> {
     console.warn("[Settings] Could not fetch champion_rush_3pm_whatsapp_url:", e)
   }
   return "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"
+}
+
+export async function getChampionRushRoomWhatsappLinks(): Promise<ChampionRushRoomWhatsappMap> {
+  try {
+    const row = await db
+      .select()
+      .from(settings)
+      .where(eq(settings.key, "champion_rush_room_whatsapp_links"))
+      .limit(1)
+    if (row.length > 0 && row[0].value?.trim()) {
+      return parseChampionRushRoomWhatsappLinks(row[0].value)
+    }
+  } catch (e) {
+    console.warn("[Settings] Could not fetch champion_rush_room_whatsapp_links:", e)
+  }
+  return {}
 }
 
 export type UserBooking = typeof bookings.$inferSelect & {

@@ -103,8 +103,8 @@ export async function updateScrimIcebergAction(input: {
     if (!Number.isFinite(rawAmount) || rawAmount < 0 || rawAmount > 47) {
       return { ok: false, updatedCount: 0, skippedFullTitles: [], error: "Iceberg amount must be between 0 and 47." }
     }
-    if (!Number.isFinite(rawThreshold) || rawThreshold < 1 || rawThreshold > 48) {
-      return { ok: false, updatedCount: 0, skippedFullTitles: [], error: "Reset threshold must be between 1 and 48." }
+    if (!Number.isFinite(rawThreshold) || rawThreshold < 0 || rawThreshold > 48) {
+      return { ok: false, updatedCount: 0, skippedFullTitles: [], error: "Reset threshold must be between 0 and 48." }
     }
 
     const activeDate = getBangladeshActiveDate()
@@ -118,7 +118,7 @@ export async function updateScrimIcebergAction(input: {
       const maxTeams = Math.max(2, ensured.maxTeams || 12)
       const realConfirmed = await getRealConfirmedForScrim(ensured.id, ensured.slug, activeDate)
       const safeAmount = Math.max(0, Math.min(maxTeams - 1, rawAmount))
-      const safeThreshold = Math.max(1, Math.min(maxTeams, rawThreshold))
+      const safeThreshold = Math.max(0, Math.min(maxTeams, rawThreshold))
 
       if ((input.enabled || input.showAllFilled) && realConfirmed >= maxTeams) {
         await db
@@ -300,11 +300,11 @@ export async function fluctuateIcebergAction(input: {
       return { ok: false, updatedCount: 0, skippedFullTitles: [], error: "Please select at least one scrim to fluctuate." }
     }
 
-    const minBound = Math.max(1, Math.min(10, Math.floor(Number(input.minAmount ?? 5))))
+    const minBound = Math.max(0, Math.min(10, Math.floor(Number(input.minAmount ?? 5))))
     const maxBound = Math.max(minBound, Math.min(11, Math.floor(Number(input.maxAmount ?? 9))))
     const thresholdOverride =
       typeof input.icebergThreshold === "number" && Number.isFinite(input.icebergThreshold)
-        ? Math.max(1, Math.min(12, Math.floor(input.icebergThreshold)))
+        ? Math.max(0, Math.min(12, Math.floor(input.icebergThreshold)))
         : null
 
     const activeDate = getBangladeshActiveDate()

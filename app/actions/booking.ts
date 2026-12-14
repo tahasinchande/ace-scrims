@@ -452,7 +452,7 @@ export async function createBooking(
         )
       } catch {}
 
-      if (scrim.priceBdt > 0) {
+      if (scrim.priceBdt >= 0) {
         try {
           const { evaluateReferralRewardForPaidBooking } = await import("@/lib/referrals")
           await evaluateReferralRewardForPaidBooking({

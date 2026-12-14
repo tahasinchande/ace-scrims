@@ -423,7 +423,7 @@ export async function processPayment(
   }
 
   // Evaluate & credit referral reward for confirmed paid scrims (non-blocking)
-  if (payment.amountBdt > 0) {
+  if (payment.amountBdt >= 0) {
     try {
       const { evaluateReferralRewardForPaidBooking } = await import("@/lib/referrals")
       await evaluateReferralRewardForPaidBooking({

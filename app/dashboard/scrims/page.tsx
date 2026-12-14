@@ -1,6 +1,13 @@
 import Link from "next/link"
 import { requireUser } from "@/lib/session"
-import { getUserBookings, splitBookings, getChampionRushWhatsappUrl, getChampionRush3pmWhatsappUrl, getMainWhatsappUrl } from "@/lib/queries/dashboard"
+import {
+  getUserBookings,
+  splitBookings,
+  getChampionRushWhatsappUrl,
+  getChampionRush3pmWhatsappUrl,
+  getChampionRushRoomWhatsappLinks,
+  getMainWhatsappUrl,
+} from "@/lib/queries/dashboard"
 import { BookingCard } from "@/components/dashboard/booking-card"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -17,10 +24,17 @@ export default async function MyScrimsPage({
 }) {
   const user = await requireUser()
   const sp = searchParams ? await searchParams : {}
-  const [bookings, championRushWhatsappUrl, championRush3pmWhatsappUrl, mainWhatsappUrl] = await Promise.all([
+  const [
+    bookings,
+    championRushWhatsappUrl,
+    championRush3pmWhatsappUrl,
+    championRushRoomWhatsappLinks,
+    mainWhatsappUrl,
+  ] = await Promise.all([
     getUserBookings(user.id),
     getChampionRushWhatsappUrl(),
     getChampionRush3pmWhatsappUrl(),
+    getChampionRushRoomWhatsappLinks(),
     getMainWhatsappUrl(),
   ])
   const { upcoming, past } = splitBookings(bookings)
@@ -63,6 +77,7 @@ export default async function MyScrimsPage({
                   mainWhatsappUrl={mainWhatsappUrl}
                   championRushWhatsappUrl={championRushWhatsappUrl}
                   championRush3pmWhatsappUrl={championRush3pmWhatsappUrl}
+                  championRushRoomWhatsappLinks={championRushRoomWhatsappLinks}
                 />
               ))
             )}
@@ -78,6 +93,7 @@ export default async function MyScrimsPage({
                   mainWhatsappUrl={mainWhatsappUrl}
                   championRushWhatsappUrl={championRushWhatsappUrl}
                   championRush3pmWhatsappUrl={championRush3pmWhatsappUrl}
+                  championRushRoomWhatsappLinks={championRushRoomWhatsappLinks}
                 />
               ))
             )}

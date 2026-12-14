@@ -3,7 +3,12 @@
 import { useActionState, useEffect, useState, useTransition } from "react"
 import { saveTopAdConfig, broadcastNotification } from "@/app/actions/admin"
 import { TopAdShowcase } from "@/components/site/top-ad-showcase"
-import { DEFAULT_TOP_AD_CONFIG, type TopAdAccent, type TopAdConfig } from "@/lib/top-ad"
+import {
+  DEFAULT_TOP_AD_CONFIG,
+  type TopAdAccent,
+  type TopAdConfig,
+  type TopAdCountdownMode,
+} from "@/lib/top-ad"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,6 +18,7 @@ import {
   Check,
   Clock,
   Eye,
+  Globe,
   Highlighter,
   Link2,
   Loader2,
@@ -20,6 +26,7 @@ import {
   Palette,
   Power,
   Radio,
+  Repeat,
   Sparkles,
   Trash2,
   Wand2,
@@ -83,9 +90,17 @@ export function AnnouncementManager({
   const [highlightText, setHighlightText] = useState(baseConfig.highlightText || "")
   const [ctaLabel, setCtaLabel] = useState(baseConfig.ctaLabel || "")
   const [ctaUrl, setCtaUrl] = useState(baseConfig.ctaUrl || "")
+  const [countdownMode, setCountdownMode] = useState<TopAdCountdownMode>(
+    baseConfig.countdownMode === "daily" ? "daily" : "fixed"
+  )
   const [countdownLocal, setCountdownLocal] = useState(() =>
     isoToDateTimeLocal(baseConfig.countdownEnd)
   )
+  const [dailyCutoffTime, setDailyCutoffTime] = useState(baseConfig.dailyCutoffTime || "22:00")
+  const [dailyReappearTime, setDailyReappearTime] = useState(
+    baseConfig.dailyReappearTime || "00:00"
+  )
+  const [dailyTimezone, setDailyTimezone] = useState(baseConfig.dailyTimezone || "Asia/Dhaka")
   const [startsLocal, setStartsLocal] = useState(() => isoToDateTimeLocal(baseConfig.startsAt))
   const [endsLocal, setEndsLocal] = useState(() => isoToDateTimeLocal(baseConfig.endsAt))
   const [dismissible, setDismissible] = useState(baseConfig.dismissible ?? true)
@@ -110,7 +125,11 @@ export function AnnouncementManager({
       highlightText.trim() || (text.trim() ? "" : "40% BONUS"),
     ctaLabel: ctaLabel.trim() || (ctaUrl.trim() ? "Book Slot" : ""),
     ctaUrl: ctaUrl.trim() || (text.trim() ? "" : "/scrims"),
+    countdownMode,
     countdownEnd: dateTimeLocalToIso(countdownLocal),
+    dailyCutoffTime,
+    dailyReappearTime,
+    dailyTimezone,
     startsAt: dateTimeLocalToIso(startsLocal),
     endsAt: dateTimeLocalToIso(endsLocal),
     dismissible,
@@ -118,7 +137,6 @@ export function AnnouncementManager({
   }
 
   function handleLoadDeepChartsPreset() {
-    const tomorrowIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
     setEnabled(true)
     setBadge("Special Event")
     setAccent("amber")
@@ -128,9 +146,13 @@ export function AnnouncementManager({
     setHighlightText("40% BONUS")
     setCtaLabel("Book Slot")
     setCtaUrl("/scrims")
-    setCountdownLocal(isoToDateTimeLocal(tomorrowIso))
+    setCountdownMode("daily")
+    setDailyCutoffTime("22:00")
+    setDailyReappearTime("00:00")
+    setDailyTimezone("Asia/Dhaka")
+    setCountdownLocal("")
     setDismissible(true)
-    toast.success("Loaded preset — customize and click Save & Publish!")
+    toast.success("Loaded daily recurring preset (12:00 AM → 10:00 PM BD) — click Save & Publish!")
   }
 
   function handleSaveTopAd(overrideEnabled?: boolean) {
@@ -147,7 +169,11 @@ export function AnnouncementManager({
           highlightText: highlightText.trim(),
           ctaLabel: ctaLabel.trim(),
           ctaUrl: ctaUrl.trim(),
-          countdownEnd: dateTimeLocalToIso(countdownLocal),
+          countdownMode,
+          countdownEnd: countdownMode === "fixed" ? dateTimeLocalToIso(countdownLocal) : "",
+          dailyCutoffTime,
+          dailyReappearTime,
+          dailyTimezone,
           startsAt: dateTimeLocalToIso(startsLocal),
           endsAt: dateTimeLocalToIso(endsLocal),
           dismissible,
@@ -179,7 +205,11 @@ export function AnnouncementManager({
     setHighlightText("")
     setCtaLabel("")
     setCtaUrl("")
+    setCountdownMode("fixed")
     setCountdownLocal("")
+    setDailyCutoffTime("22:00")
+    setDailyReappearTime("00:00")
+    setDailyTimezone("Asia/Dhaka")
     setStartsLocal("")
     setEndsLocal("")
     setDismissible(true)
@@ -430,55 +460,176 @@ export function AnnouncementManager({
           </div>
         </div>
 
-        {/* Countdown Timer & Schedule Window */}
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="top-ad-countdown" className="flex items-center gap-1.5">
-              <Clock className="size-3.5 text-accent" />
-              Countdown Target (optional)
-            </Label>
-            <Input
-              id="top-ad-countdown"
-              type="datetime-local"
-              value={countdownLocal}
-              onChange={(e) => setCountdownLocal(e.target.value)}
-            />
-            <span className="text-[11px] text-muted-foreground">
-              Displays clean 4-part tabular countdown (days : hours : minutes : seconds).
-            </span>
+        {/* Countdown Mode & Schedule Window */}
+        <div className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <Label className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                <Repeat className="size-4 text-accent" />
+                Countdown Mode
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                Use Fixed Date for one-time promos, or Daily Countdown Mode to count down to a daily
+                cutoff (e.g. 10:00 PM BD), auto-hide at 00:00:00, and reappear automatically at the
+                next daily registration reset.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl border border-white/10 bg-black/40 p-1">
+              <button
+                type="button"
+                onClick={() => setCountdownMode("fixed")}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer",
+                  countdownMode === "fixed"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-zinc-400 hover:text-white"
+                )}
+              >
+                Fixed Date &amp; Time
+              </button>
+              <button
+                type="button"
+                onClick={() => setCountdownMode("daily")}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer",
+                  countdownMode === "daily"
+                    ? "bg-emerald-600 text-white"
+                    : "text-zinc-400 hover:text-white"
+                )}
+              >
+                Daily Countdown Mode
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="top-ad-starts" className="flex items-center gap-1.5">
-              <CalendarClock className="size-3.5 text-primary" />
-              Schedule Start (optional)
-            </Label>
-            <Input
-              id="top-ad-starts"
-              type="datetime-local"
-              value={startsLocal}
-              onChange={(e) => setStartsLocal(e.target.value)}
-            />
-            <span className="text-[11px] text-muted-foreground">
-              Leave blank to show immediately once enabled.
-            </span>
-          </div>
+          {countdownMode === "daily" ? (
+            <div className="space-y-3 border-t border-white/[0.07] pt-3">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="top-ad-daily-reappear" className="flex items-center gap-1.5">
+                    <Clock className="size-3.5 text-emerald-400" />
+                    Daily Re-appear / Reg Start
+                  </Label>
+                  <Input
+                    id="top-ad-daily-reappear"
+                    type="time"
+                    value={dailyReappearTime}
+                    onChange={(e) => setDailyReappearTime(e.target.value || "00:00")}
+                  />
+                  <span className="text-[11px] text-muted-foreground">
+                    Ad automatically reappears at this time each cycle (00:00 = 12:00 AM daily scrim
+                    reset).
+                  </span>
+                </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="top-ad-ends" className="flex items-center gap-1.5">
-              <CalendarClock className="size-3.5 text-[#D9536F]" />
-              Auto-Expiry Time (optional)
-            </Label>
-            <Input
-              id="top-ad-ends"
-              type="datetime-local"
-              value={endsLocal}
-              onChange={(e) => setEndsLocal(e.target.value)}
-            />
-            <span className="text-[11px] text-muted-foreground">
-              Automatically hides the banner after expiry.
-            </span>
-          </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="top-ad-daily-cutoff" className="flex items-center gap-1.5">
+                    <Clock className="size-3.5 text-amber-400" />
+                    Daily Cutoff / Auto-Hide Time
+                  </Label>
+                  <Input
+                    id="top-ad-daily-cutoff"
+                    type="time"
+                    value={dailyCutoffTime}
+                    onChange={(e) => setDailyCutoffTime(e.target.value || "22:00")}
+                  />
+                  <span className="text-[11px] text-muted-foreground">
+                    Countdown hits 00:00:00 and hides the ad automatically at this time (22:00 = 10:00
+                    PM).
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="top-ad-daily-tz" className="flex items-center gap-1.5">
+                    <Globe className="size-3.5 text-sky-400" />
+                    Timezone
+                  </Label>
+                  <select
+                    id="top-ad-daily-tz"
+                    value={dailyTimezone}
+                    onChange={(e) => setDailyTimezone(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground"
+                  >
+                    <option value="Asia/Dhaka">Asia/Dhaka (Bangladesh, UTC+6)</option>
+                    <option value="UTC">UTC (Coordinated Universal Time)</option>
+                    <option value="Asia/Kolkata">Asia/Kolkata (IST, UTC+5:30)</option>
+                    <option value="Asia/Dubai">Asia/Dubai (GST, UTC+4)</option>
+                    <option value="America/New_York">America/New_York (ET)</option>
+                  </select>
+                  <span className="text-[11px] text-muted-foreground">
+                    Synced cleanly on client without hydration glitches.
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDailyReappearTime("00:00")
+                    setDailyCutoffTime("22:00")
+                    setDailyTimezone("Asia/Dhaka")
+                    toast.success("Synced to Daily Scrim Cycle: 12:00 AM → 10:00 PM BD")
+                  }}
+                  className="text-xs"
+                >
+                  Sync Daily Scrim Cycle (12:00 AM → 10:00 PM BD)
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3 border-t border-white/[0.07] pt-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="top-ad-countdown" className="flex items-center gap-1.5">
+                  <Clock className="size-3.5 text-accent" />
+                  Countdown Target (optional)
+                </Label>
+                <Input
+                  id="top-ad-countdown"
+                  type="datetime-local"
+                  value={countdownLocal}
+                  onChange={(e) => setCountdownLocal(e.target.value)}
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  Displays clean 4-part tabular countdown (days : hours : minutes : seconds).
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="top-ad-starts" className="flex items-center gap-1.5">
+                  <CalendarClock className="size-3.5 text-primary" />
+                  Schedule Start (optional)
+                </Label>
+                <Input
+                  id="top-ad-starts"
+                  type="datetime-local"
+                  value={startsLocal}
+                  onChange={(e) => setStartsLocal(e.target.value)}
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  Leave blank to show immediately once enabled.
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="top-ad-ends" className="flex items-center gap-1.5">
+                  <CalendarClock className="size-3.5 text-[#D9536F]" />
+                  Auto-Expiry Time (optional)
+                </Label>
+                <Input
+                  id="top-ad-ends"
+                  type="datetime-local"
+                  value={endsLocal}
+                  onChange={(e) => setEndsLocal(e.target.value)}
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  Automatically hides the banner after expiry.
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Dismiss Toggle & Actions */}

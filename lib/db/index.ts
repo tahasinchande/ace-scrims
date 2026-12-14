@@ -39,7 +39,7 @@ function isBuildTimeContext(): boolean {
 }
 
 const SCHEMA_VERSION_KEY = "schema_migration_version"
-const CURRENT_SCHEMA_VERSION = "v2026_11_27_owner_lock_v6"
+const CURRENT_SCHEMA_VERSION = "v2026_12_14_partnership_apps_v7"
 
 async function ensureSchema() {
   if (!connectionString || isBuildTimeContext()) return
@@ -626,7 +626,31 @@ async function ensureSchema() {
           "updatedAt" timestamp NOT NULL DEFAULT NOW()
         )`,
         `CREATE INDEX IF NOT EXISTS "idx_creator_withdrawals_user_status" ON "creator_withdrawals" ("userId", "status", "createdAt")`,
-        `ALTER TABLE "creator_applications" ADD COLUMN IF NOT EXISTS "requestedReferralCode" text`
+        `ALTER TABLE "creator_applications" ADD COLUMN IF NOT EXISTS "requestedReferralCode" text`,
+        `CREATE TABLE IF NOT EXISTS "partnership_applications" (
+          "id" text PRIMARY KEY,
+          "userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+          "brandName" text NOT NULL,
+          "logoUrl" text,
+          "headline" text NOT NULL,
+          "tagline" text,
+          "targetUrl" text NOT NULL,
+          "contactWhatsapp" text NOT NULL,
+          "contactEmail" text NOT NULL,
+          "adTier" text NOT NULL DEFAULT 'marquee_partner',
+          "requestedReferralCode" text,
+          "notes" text,
+          "status" text NOT NULL DEFAULT 'pending',
+          "referralCode" text UNIQUE,
+          "marqueeItemId" text,
+          "adminNote" text,
+          "reviewedBy" text,
+          "reviewedAt" timestamp,
+          "createdAt" timestamp NOT NULL DEFAULT NOW(),
+          "updatedAt" timestamp NOT NULL DEFAULT NOW()
+        )`,
+        `CREATE INDEX IF NOT EXISTS "idx_partnership_apps_user_created" ON "partnership_applications" ("userId", "createdAt")`,
+        `CREATE INDEX IF NOT EXISTS "idx_partnership_apps_status" ON "partnership_applications" ("status", "createdAt")`
       ]
 
       // Execute DDL in compact multi-statement batches to minimize remote Neon round-trips
@@ -896,6 +920,53 @@ export async function ensureChatSchema(force = false): Promise<void> {
     })()
   }
   await chatSchemaPromise
+}
+
+let partnershipAppsEnsured = false
+let partnershipAppsPromise: Promise<void> | null = null
+
+export async function ensurePartnershipApplicationsTable(): Promise<void> {
+  if (partnershipAppsEnsured || !connectionString || isBuildTimeContext()) return
+  if (!partnershipAppsPromise) {
+    partnershipAppsPromise = (async () => {
+      const client = await pool.connect()
+      try {
+        await client.query(`
+          CREATE TABLE IF NOT EXISTS "partnership_applications" (
+            "id" text PRIMARY KEY,
+            "userId" text NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+            "brandName" text NOT NULL,
+            "logoUrl" text,
+            "headline" text NOT NULL,
+            "tagline" text,
+            "targetUrl" text NOT NULL,
+            "contactWhatsapp" text NOT NULL,
+            "contactEmail" text NOT NULL,
+            "adTier" text NOT NULL DEFAULT 'marquee_partner',
+            "requestedReferralCode" text,
+            "notes" text,
+            "status" text NOT NULL DEFAULT 'pending',
+            "referralCode" text UNIQUE,
+            "marqueeItemId" text,
+            "adminNote" text,
+            "reviewedBy" text,
+            "reviewedAt" timestamp,
+            "createdAt" timestamp NOT NULL DEFAULT NOW(),
+            "updatedAt" timestamp NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS "idx_partnership_apps_user_created" ON "partnership_applications" ("userId", "createdAt");
+          CREATE INDEX IF NOT EXISTS "idx_partnership_apps_status" ON "partnership_applications" ("status", "createdAt");
+        `)
+        partnershipAppsEnsured = true
+      } catch (err) {
+        partnershipAppsPromise = null
+        console.warn("[Database] ensurePartnershipApplicationsTable error:", err)
+      } finally {
+        client.release()
+      }
+    })()
+  }
+  await partnershipAppsPromise
 }
 
 

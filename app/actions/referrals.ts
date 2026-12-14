@@ -23,6 +23,7 @@ import {
   generateUniqueCreatorReferralCode,
   getReferralSettings,
   getUserCreatorApplication,
+  isAnyReferralEnabled,
   isReferralCodeTaken,
   normalizeReferralCode,
   redeemReferralCodeWithinWindow,
@@ -174,7 +175,7 @@ export async function redeemReferralCodeAction(rawCode: string) {
 }
 
 const creatorWithdrawalSchema = z.object({
-  amountBdt: z.coerce.number().int().min(10, "Enter a valid withdrawal amount."),
+  amountBdt: z.coerce.number().int().min(1, "Enter a valid withdrawal amount (at least ৳1)."),
   whatsapp: z
     .string()
     .trim()
@@ -210,7 +211,13 @@ export async function requestCreatorWithdrawalAction(input: {
     return { ok: false as const, error: "Only approved Content Creators can withdraw Creator Wallet funds." }
   }
 
-  const minWithdraw = Math.max(10, Number(config.creatorMinWithdrawalBdt || 100))
+  const configuredMin =
+    config.creatorMinWithdrawalBdt !== null &&
+    config.creatorMinWithdrawalBdt !== undefined &&
+    Number.isFinite(Number(config.creatorMinWithdrawalBdt))
+      ? Math.max(0, Number(config.creatorMinWithdrawalBdt))
+      : 100
+  const minWithdraw = Math.max(1, configuredMin)
   if (parsed.data.amountBdt < minWithdraw) {
     return {
       ok: false as const,
@@ -647,26 +654,35 @@ export async function reviewCreatorApplicationAction(input: {
 
 const referralSettingsSchema = z
   .object({
+    masterReferralsEnabled: z.boolean(),
     creatorEnabled: z.boolean(),
     creatorRewardMode: z.enum(["fixed", "random"]),
-    creatorFixedBdt: z.coerce.number().int().min(1).max(10000),
-    creatorMinBdt: z.coerce.number().int().min(1).max(10000),
-    creatorMaxBdt: z.coerce.number().int().min(1).max(10000),
-    creatorQualifyingScrims: z.coerce.number().int().min(1).max(50),
-    creatorMinEntryFeeBdt: z.coerce.number().int().min(1).max(5000),
+    creatorFixedBdt: z.coerce.number().int().min(0).max(10000),
+    creatorMinBdt: z.coerce.number().int().min(0).max(10000),
+    creatorMaxBdt: z.coerce.number().int().min(0).max(10000),
+    creatorQualifyingScrims: z.coerce.number().int().min(0).max(50),
+    creatorMinEntryFeeBdt: z.coerce.number().int().min(0).max(5000),
     creatorDeclaredMode: z.enum(["fixed", "random"]),
-    creatorDeclaredFixedBdt: z.coerce.number().int().min(1).max(10000),
-    creatorDeclaredMinBdt: z.coerce.number().int().min(1).max(10000),
-    creatorDeclaredMaxBdt: z.coerce.number().int().min(1).max(10000),
+    creatorDeclaredFixedBdt: z.coerce.number().int().min(0).max(10000),
+    creatorDeclaredMinBdt: z.coerce.number().int().min(0).max(10000),
+    creatorDeclaredMaxBdt: z.coerce.number().int().min(0).max(10000),
     creatorPerSignupPayoutBdt: z.coerce.number().int().min(0).max(5000),
-    creatorMinWithdrawalBdt: z.coerce.number().int().min(10).max(50000),
+    creatorMinWithdrawalBdt: z.coerce.number().int().min(0).max(50000),
+    partnershipEnabled: z.boolean(),
+    partnershipRewardMode: z.enum(["fixed", "random"]),
+    partnershipFixedBdt: z.coerce.number().int().min(0).max(10000),
+    partnershipMinBdt: z.coerce.number().int().min(0).max(10000),
+    partnershipMaxBdt: z.coerce.number().int().min(0).max(10000),
+    partnershipQualifyingScrims: z.coerce.number().int().min(0).max(50),
+    partnershipMinEntryFeeBdt: z.coerce.number().int().min(0).max(5000),
+    partnershipMinTotalSpendBdt: z.coerce.number().int().min(0).max(50000),
     userEnabled: z.boolean(),
     userRewardMode: z.enum(["fixed", "random"]),
-    userFixedBdt: z.coerce.number().int().min(1).max(10000),
-    userMinBdt: z.coerce.number().int().min(1).max(10000),
-    userMaxBdt: z.coerce.number().int().min(1).max(10000),
-    userQualifyingScrims: z.coerce.number().int().min(1).max(50),
-    userMinEntryFeeBdt: z.coerce.number().int().min(1).max(5000),
+    userFixedBdt: z.coerce.number().int().min(0).max(10000),
+    userMinBdt: z.coerce.number().int().min(0).max(10000),
+    userMaxBdt: z.coerce.number().int().min(0).max(10000),
+    userQualifyingScrims: z.coerce.number().int().min(0).max(50),
+    userMinEntryFeeBdt: z.coerce.number().int().min(0).max(5000),
     userMinTotalSpendBdt: z.coerce.number().int().min(0).max(50000),
   })
   .refine((v) => v.creatorMinBdt <= v.creatorMaxBdt, {
@@ -674,6 +690,9 @@ const referralSettingsSchema = z
   })
   .refine((v) => v.creatorDeclaredMinBdt <= v.creatorDeclaredMaxBdt, {
     message: "Declared User Bonus Min must be less than or equal to Max.",
+  })
+  .refine((v) => v.partnershipMinBdt <= v.partnershipMaxBdt, {
+    message: "Partnership Min reward must be less than or equal to Partnership Max reward.",
   })
   .refine((v) => v.userMinBdt <= v.userMaxBdt, {
     message: "User Min reward must be less than or equal to User Max reward.",
@@ -688,9 +707,14 @@ export async function updateReferralSettingsAction(input: ReferralProgramSetting
 
   const saved = await saveReferralSettings(parsed.data)
   await logActivity(admin.id, admin.role, "referrals.settings.update", "referral_program_config", {
+    masterReferralsEnabled: saved.masterReferralsEnabled,
+    creatorEnabled: saved.creatorEnabled,
+    partnershipEnabled: saved.partnershipEnabled,
+    userEnabled: saved.userEnabled,
     creatorRewardMode: saved.creatorRewardMode,
-    creatorDeclaredMode: saved.creatorDeclaredMode,
+    creatorQualifyingScrims: saved.creatorQualifyingScrims,
     creatorPerSignupPayoutBdt: saved.creatorPerSignupPayoutBdt,
+    partnershipQualifyingScrims: saved.partnershipQualifyingScrims,
     userRewardMode: saved.userRewardMode,
     userQualifyingScrims: saved.userQualifyingScrims,
     userMinTotalSpendBdt: saved.userMinTotalSpendBdt,
@@ -698,8 +722,10 @@ export async function updateReferralSettingsAction(input: ReferralProgramSetting
 
   revalidatePath("/admin/referrals")
   revalidatePath("/dashboard/referrals")
+  revalidatePath("/dashboard/partnerships")
   revalidatePath("/dashboard")
   revalidatePath("/creators")
+  revalidatePath("/sign-up")
 
   return { ok: true as const, settings: saved }
 }
@@ -744,7 +770,8 @@ export async function getUserReferralRedemptionStatus(userId: string) {
   const nowMs = Date.now()
   const alreadyRedeemed = Boolean(row.referredByUserId || row.referredByCode || row.referralLockedAt)
   const windowExpired = nowMs > windowEndsMs
-  const canRedeem = !alreadyRedeemed && !windowExpired
+  const anyEnabled = isAnyReferralEnabled(config)
+  const canRedeem = anyEnabled && !alreadyRedeemed && !windowExpired
 
   return {
     isGoogleUser: googleRows.length > 0,
@@ -752,6 +779,7 @@ export async function getUserReferralRedemptionStatus(userId: string) {
     referredByCode: row.referredByCode ?? null,
     referredByType: row.referralType ?? null,
     canRedeem,
+    anyReferralEnabled: anyEnabled,
     windowExpired,
     windowEndsAt: new Date(windowEndsMs).toISOString(),
     publicSettings: toPublicReferralSettings(config),
@@ -869,6 +897,7 @@ export async function getUserReferralDashboardData() {
     currentRow?.referredByUserId || currentRow?.referredByCode || currentRow?.referralLockedAt
   )
   const windowExpired = Date.now() > windowEndsMs
+  const anyEnabled = isAnyReferralEnabled(config)
 
   return {
     userCode,
@@ -879,7 +908,8 @@ export async function getUserReferralDashboardData() {
     redemption: {
       isGoogleUser: googleRows.length > 0,
       alreadyRedeemed,
-      canRedeem: !alreadyRedeemed && !windowExpired,
+      canRedeem: anyEnabled && !alreadyRedeemed && !windowExpired,
+      anyReferralEnabled: anyEnabled,
       windowExpired,
       windowEndsAt: new Date(windowEndsMs).toISOString(),
     },

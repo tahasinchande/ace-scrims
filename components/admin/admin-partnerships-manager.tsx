@@ -18,6 +18,12 @@ import {
   X,
   SlidersHorizontal,
   Save,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Sparkles,
+  Phone,
+  Mail,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,10 +39,23 @@ import {
   reorderPartnershipItemAction,
   deletePartnershipItemAction,
   updatePartnershipMarqueeSettingsAction,
+  reviewPartnershipApplicationAction,
 } from "@/app/actions/partnerships"
-import type { PartnershipItem } from "@/lib/db/schema"
+import type { PartnershipApplication, PartnershipItem } from "@/lib/db/schema"
 import type { PartnershipMarqueeSettings } from "@/lib/queries/partnerships"
 import { VERIFIED_PARTNER_LOGOS, resolveVerifiedPartnerLogo } from "@/lib/partner-logos"
+import { resolveImageUrl } from "@/lib/image-url"
+
+export type AdminPartnershipApplicationRow = PartnershipApplication & {
+  applicantName: string
+  applicantEmail: string
+}
+
+const AD_TIER_LABELS: Record<string, string> = {
+  marquee_partner: "Official Marquee Partner",
+  paid_ad: "Paid Ad Placement",
+  sponsored_event: "Sponsored Scrim / Event",
+}
 
 const EMPTY_FORM = {
   partnerName: "",
@@ -51,9 +70,11 @@ const EMPTY_FORM = {
 export function AdminPartnershipsManager({
   initialItems,
   initialMarqueeSettings,
+  initialApplications = [],
 }: {
   initialItems: PartnershipItem[]
   initialMarqueeSettings: PartnershipMarqueeSettings
+  initialApplications?: AdminPartnershipApplicationRow[]
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -64,8 +85,58 @@ export function AdminPartnershipsManager({
   const [marqueeConfig, setMarqueeConfig] = useState<PartnershipMarqueeSettings>(
     initialMarqueeSettings
   )
+  const [appFilter, setAppFilter] = useState<"all" | "pending" | "approved" | "rejected">("all")
+  const [reviewingAppId, setReviewingAppId] = useState<string | null>(null)
+  const [appCustomCodes, setAppCustomCodes] = useState<Record<string, string>>({})
+  const [appAdminNotes, setAppAdminNotes] = useState<Record<string, string>>({})
+  const [appPublishToMarquee, setAppPublishToMarquee] = useState<Record<string, boolean>>({})
 
   const activePreviewItems = initialItems.filter((item) => item.isActive)
+  const pendingAppsCount = initialApplications.filter((a) => a.status === "pending").length
+  const filteredApplications = initialApplications.filter((a) =>
+    appFilter === "all" ? true : a.status === appFilter
+  )
+
+  async function handleReviewApplication(
+    app: AdminPartnershipApplicationRow,
+    decision: "approve" | "reject"
+  ) {
+    setReviewingAppId(app.id)
+    try {
+      const customCode = (
+        appCustomCodes[app.id] ??
+        app.referralCode ??
+        app.requestedReferralCode ??
+        ""
+      ).trim()
+      const adminNote = (appAdminNotes[app.id] ?? app.adminNote ?? "").trim()
+      const publishToMarquee = appPublishToMarquee[app.id] ?? true
+
+      const res = await reviewPartnershipApplicationAction({
+        applicationId: app.id,
+        decision,
+        customCode: decision === "approve" ? customCode || undefined : undefined,
+        publishToMarquee: decision === "approve" ? publishToMarquee : false,
+        adminNote: adminNote || undefined,
+      })
+      if (!res.ok) {
+        toast.error(res.error)
+        return
+      }
+      if (decision === "approve") {
+        toast.success(
+          `Approved "${app.brandName}"! Partner code: ${res.referralCode}${publishToMarquee ? " (published to marquee)" : ""}`
+        )
+      } else {
+        toast.success(`Application for "${app.brandName}" marked as rejected.`)
+      }
+      router.refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not process application.")
+    } finally {
+      setReviewingAppId(null)
+    }
+  }
 
   function startEdit(item: PartnershipItem) {
     setEditingId(item.id)
@@ -187,6 +258,247 @@ export function AdminPartnershipsManager({
           </a>
         </Button>
       </div>
+
+      {/* Incoming User Dashboard Partnership Applications */}
+      <Card id="partnership-applications" className="border-primary/30">
+        <CardHeader>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Sparkles className="size-5 text-primary" />
+                Incoming Partnership &amp; Paid Ad Applications
+                {pendingAppsCount > 0 && (
+                  <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    {pendingAppsCount} Pending
+                  </Badge>
+                )}
+              </CardTitle>
+              <CardDescription>
+                Review partnership submissions sent from the User Dashboard. Approving assigns an
+                active Partnership Referral Code and can automatically publish the brand to the
+                Infinite Marquee.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["all", "pending", "approved", "rejected"] as const).map((tab) => {
+                const count =
+                  tab === "all"
+                    ? initialApplications.length
+                    : initialApplications.filter((a) => a.status === tab).length
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setAppFilter(tab)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                      appFilter === tab
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {tab} ({count})
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {filteredApplications.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border/70 py-8 text-center text-sm text-muted-foreground">
+              {appFilter === "all"
+                ? "No partnership applications submitted yet."
+                : `No ${appFilter} partnership applications.`}
+            </div>
+          ) : (
+            filteredApplications.map((app) => {
+              const isBusy = reviewingAppId === app.id
+              const codeValue =
+                appCustomCodes[app.id] ?? app.referralCode ?? app.requestedReferralCode ?? ""
+              const noteValue = appAdminNotes[app.id] ?? app.adminNote ?? ""
+              const publishChecked = appPublishToMarquee[app.id] ?? true
+              const logoSrc = resolveImageUrl(app.logoUrl)
+
+              return (
+                <div
+                  key={app.id}
+                  className="rounded-xl border border-border/80 bg-secondary/15 p-4 space-y-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      {logoSrc ? (
+                        <img
+                          src={logoSrc}
+                          alt={app.brandName}
+                          className="h-11 w-16 shrink-0 rounded-lg border border-border/60 bg-black/50 p-1.5 object-contain"
+                        />
+                      ) : (
+                        <div className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
+                          <Handshake className="size-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-heading text-base font-bold">{app.brandName}</span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {AD_TIER_LABELS[app.adTier] ?? app.adTier}
+                          </Badge>
+                          {app.status === "pending" && (
+                            <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/40 gap-1">
+                              <Clock className="size-3" /> Pending
+                            </Badge>
+                          )}
+                          {app.status === "approved" && (
+                            <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 gap-1">
+                              <CheckCircle2 className="size-3" /> Approved
+                            </Badge>
+                          )}
+                          {app.status === "rejected" && (
+                            <Badge variant="destructive" className="gap-1">
+                              <XCircle className="size-3" /> Rejected
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-sm font-medium text-foreground/90">{app.headline}</p>
+                        {app.tagline && (
+                          <p className="text-xs text-muted-foreground">Offer / Tagline: {app.tagline}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground pt-1">
+                          <span>
+                            Applicant: <strong className="text-foreground">{app.applicantName}</strong>{" "}
+                            ({app.applicantEmail})
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Phone className="size-3" /> {app.contactWhatsapp}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Mail className="size-3" /> {app.contactEmail}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs">
+                          <a
+                            href={app.targetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-primary hover:underline"
+                          >
+                            {app.targetUrl} <ExternalLink className="size-3" />
+                          </a>
+                          {app.requestedReferralCode && (
+                            <span className="text-muted-foreground">
+                              Requested Code:{" "}
+                              <code className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-primary">
+                                {app.requestedReferralCode}
+                              </code>
+                            </span>
+                          )}
+                          {app.referralCode && (
+                            <span className="text-emerald-400 font-semibold">
+                              Active Partner Code:{" "}
+                              <code className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 font-mono">
+                                {app.referralCode}
+                              </code>
+                            </span>
+                          )}
+                        </div>
+                        {app.notes && (
+                          <p className="text-xs text-muted-foreground bg-background/50 rounded-lg border border-border/50 px-2.5 py-1.5 mt-1.5">
+                            Applicant Notes: {app.notes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground shrink-0">
+                      {new Date(app.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+
+                  {/* Admin Review Controls */}
+                  <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor={`app-code-${app.id}`} className="text-xs">
+                        Assigned Partnership Referral Code (leave blank to auto-generate)
+                      </Label>
+                      <Input
+                        id={`app-code-${app.id}`}
+                        value={codeValue}
+                        onChange={(e) =>
+                          setAppCustomCodes((prev) => ({ ...prev, [app.id]: e.target.value }))
+                        }
+                        placeholder="e.g. HYDRA_PARTNER"
+                        className="h-9 font-mono text-xs uppercase"
+                        maxLength={24}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`app-note-${app.id}`} className="text-xs">
+                        Admin Note (sent to applicant in notification)
+                      </Label>
+                      <Input
+                        id={`app-note-${app.id}`}
+                        value={noteValue}
+                        onChange={(e) =>
+                          setAppAdminNotes((prev) => ({ ...prev, [app.id]: e.target.value }))
+                        }
+                        placeholder="Optional message or rejection reason..."
+                        className="h-9 text-xs"
+                        maxLength={400}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={publishChecked}
+                        onChange={(e) =>
+                          setAppPublishToMarquee((prev) => ({
+                            ...prev,
+                            [app.id]: e.target.checked,
+                          }))
+                        }
+                        className="size-4 accent-primary"
+                      />
+                      Also publish brand to live Infinite Marquee on approval
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={isBusy}
+                        onClick={() => handleReviewApplication(app, "reject")}
+                      >
+                        {isBusy ? (
+                          <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                        ) : (
+                          <XCircle className="mr-1.5 size-3.5" />
+                        )}
+                        Reject
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => handleReviewApplication(app, "approve")}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="mr-1.5 size-3.5" />
+                        )}
+                        {app.status === "approved" ? "Update Approval" : "Approve & Activate"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </CardContent>
+      </Card>
 
       {/* Live Preview */}
       <Card>

@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error("[Webhook Error]:", err)
     return NextResponse.json(
-      { error: err?.message || "Internal server error", statusCode: 500 },
+      { error: "Internal server error", statusCode: 500 },
       { status: 500, headers: WEBHOOK_HEADERS }
     )
   }

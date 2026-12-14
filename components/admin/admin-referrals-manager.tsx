@@ -16,7 +16,16 @@ import {
   SlidersHorizontal,
   Gift,
   Banknote,
+  Power,
+  Handshake,
 } from "lucide-react"
+
+function parseNonNegInt(raw: string, max: number): number {
+  if (raw.trim() === "") return 0
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return 0
+  return Math.min(max, Math.max(0, Math.round(n)))
+}
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -251,6 +260,123 @@ export function AdminReferralsManager({
 
       {/* Reward Configuration Form */}
       <form onSubmit={handleSaveSettings} className="grid gap-5 lg:grid-cols-2">
+        {/* Global Referral Master Kill-Switches */}
+        <Card className="lg:col-span-2 border-primary/35 bg-gradient-to-br from-primary/5 via-background to-background">
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Power className="size-5 text-primary" />
+                  Global Referral Master Switches
+                </CardTitle>
+                <CardDescription>
+                  Instantly enable or disable the entire referral system or toggle individual tiers
+                  (User, Partnership, Creator). Turning off the Master Switch hides referral UI across
+                  Sign-Up and Dashboard and pauses all code redemptions &amp; rewards.
+                </CardDescription>
+              </div>
+              <Badge variant={settings.masterReferralsEnabled ? "default" : "destructive"}>
+                {settings.masterReferralsEnabled ? "System Active" : "Master Kill-Switch OFF"}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Master All-Referrals
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Global ON / OFF override
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.masterReferralsEnabled}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, masterReferralsEnabled: e.target.checked }))
+                  }
+                  className="size-5 accent-primary"
+                />
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition ${
+                  settings.masterReferralsEnabled
+                    ? "border-border/80 bg-background/60"
+                    : "border-border/40 bg-background/30 opacity-60"
+                }`}
+              >
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    User Referrals
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Player-to-player codes
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.userEnabled}
+                  onChange={(e) => setSettings((s) => ({ ...s, userEnabled: e.target.checked }))}
+                  className="size-4 accent-primary"
+                />
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition ${
+                  settings.masterReferralsEnabled
+                    ? "border-amber-500/30 bg-amber-500/5"
+                    : "border-border/40 bg-background/30 opacity-60"
+                }`}
+              >
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Partnership Referrals
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Approved brand partners
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.partnershipEnabled}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, partnershipEnabled: e.target.checked }))
+                  }
+                  className="size-4 accent-amber-500"
+                />
+              </label>
+
+              <label
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition ${
+                  settings.masterReferralsEnabled
+                    ? "border-emerald-500/30 bg-emerald-500/5"
+                    : "border-border/40 bg-background/30 opacity-60"
+                }`}
+              >
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Creator Referrals
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Content creator codes
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.creatorEnabled}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, creatorEnabled: e.target.checked }))
+                  }
+                  className="size-4 accent-emerald-500"
+                />
+              </label>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Creator Referral Settings */}
         <Card className="border-emerald-500/25">
           <CardHeader>
@@ -272,8 +398,9 @@ export function AdminReferralsManager({
               </label>
             </div>
             <CardDescription>
-              Referred users receive the Actual User Bonus after qualifying paid scrims; creators earn
-              per-signup payouts into their separate Creator Wallet.
+              Referred users receive the Actual User Bonus after qualifying scrims (set Required
+              Paid Scrims to 0 for instant unlock on sign-up); creators earn per-signup payouts into
+              their separate Creator Wallet.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -294,7 +421,7 @@ export function AdminReferralsManager({
                     onChange={(e) =>
                       setSettings((s) => ({
                         ...s,
-                        creatorPerSignupPayoutBdt: Math.max(0, Number(e.target.value) || 0),
+                        creatorPerSignupPayoutBdt: parseNonNegInt(e.target.value, 5000),
                       }))
                     }
                   />
@@ -304,13 +431,13 @@ export function AdminReferralsManager({
                   <Input
                     id="creatorMinWithdrawalBdt"
                     type="number"
-                    min={10}
+                    min={0}
                     max={50000}
                     value={settings.creatorMinWithdrawalBdt}
                     onChange={(e) =>
                       setSettings((s) => ({
                         ...s,
-                        creatorMinWithdrawalBdt: Math.max(10, Number(e.target.value) || 100),
+                        creatorMinWithdrawalBdt: parseNonNegInt(e.target.value, 50000),
                       }))
                     }
                   />
@@ -345,13 +472,13 @@ export function AdminReferralsManager({
                   <Input
                     id="creatorDeclaredFixedBdt"
                     type="number"
-                    min={1}
+                    min={0}
                     max={10000}
                     value={settings.creatorDeclaredFixedBdt}
                     onChange={(e) =>
                       setSettings((s) => ({
                         ...s,
-                        creatorDeclaredFixedBdt: Number(e.target.value) || 1,
+                        creatorDeclaredFixedBdt: parseNonNegInt(e.target.value, 10000),
                       }))
                     }
                   />
@@ -363,13 +490,13 @@ export function AdminReferralsManager({
                     <Input
                       id="creatorDeclaredMinBdt"
                       type="number"
-                      min={1}
+                      min={0}
                       max={10000}
                       value={settings.creatorDeclaredMinBdt}
                       onChange={(e) =>
                         setSettings((s) => ({
                           ...s,
-                          creatorDeclaredMinBdt: Number(e.target.value) || 1,
+                          creatorDeclaredMinBdt: parseNonNegInt(e.target.value, 10000),
                         }))
                       }
                     />
@@ -379,13 +506,13 @@ export function AdminReferralsManager({
                     <Input
                       id="creatorDeclaredMaxBdt"
                       type="number"
-                      min={1}
+                      min={0}
                       max={10000}
                       value={settings.creatorDeclaredMaxBdt}
                       onChange={(e) =>
                         setSettings((s) => ({
                           ...s,
-                          creatorDeclaredMaxBdt: Number(e.target.value) || 1,
+                          creatorDeclaredMaxBdt: parseNonNegInt(e.target.value, 10000),
                         }))
                       }
                     />
@@ -422,11 +549,14 @@ export function AdminReferralsManager({
                   <Input
                     id="creatorFixedBdt"
                     type="number"
-                    min={1}
+                    min={0}
                     max={10000}
                     value={settings.creatorFixedBdt}
                     onChange={(e) =>
-                      setSettings((s) => ({ ...s, creatorFixedBdt: Number(e.target.value) || 1 }))
+                      setSettings((s) => ({
+                        ...s,
+                        creatorFixedBdt: parseNonNegInt(e.target.value, 10000),
+                      }))
                     }
                   />
                 </div>
@@ -437,11 +567,14 @@ export function AdminReferralsManager({
                     <Input
                       id="creatorMinBdt"
                       type="number"
-                      min={1}
+                      min={0}
                       max={10000}
                       value={settings.creatorMinBdt}
                       onChange={(e) =>
-                        setSettings((s) => ({ ...s, creatorMinBdt: Number(e.target.value) || 1 }))
+                        setSettings((s) => ({
+                          ...s,
+                          creatorMinBdt: parseNonNegInt(e.target.value, 10000),
+                        }))
                       }
                     />
                   </div>
@@ -450,11 +583,14 @@ export function AdminReferralsManager({
                     <Input
                       id="creatorMaxBdt"
                       type="number"
-                      min={1}
+                      min={0}
                       max={10000}
                       value={settings.creatorMaxBdt}
                       onChange={(e) =>
-                        setSettings((s) => ({ ...s, creatorMaxBdt: Number(e.target.value) || 1 }))
+                        setSettings((s) => ({
+                          ...s,
+                          creatorMaxBdt: parseNonNegInt(e.target.value, 10000),
+                        }))
                       }
                     />
                   </div>
@@ -463,77 +599,238 @@ export function AdminReferralsManager({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="creatorQualifyingScrims">Required Paid Scrims</Label>
+                  <Label htmlFor="creatorQualifyingScrims">Required Paid Scrims (0 = Instant)</Label>
                   <Input
                     id="creatorQualifyingScrims"
                     type="number"
-                    min={1}
+                    min={0}
                     max={50}
                     value={settings.creatorQualifyingScrims}
                     onChange={(e) =>
                       setSettings((s) => ({
                         ...s,
-                        creatorQualifyingScrims: Number(e.target.value) || 1,
+                        creatorQualifyingScrims: parseNonNegInt(e.target.value, 50),
                       }))
                     }
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="creatorMinEntryFeeBdt">Min Entry Fee (BDT)</Label>
+                  <Label htmlFor="creatorMinEntryFeeBdt">Min Entry Fee (BDT, 0 = Any)</Label>
                   <Input
                     id="creatorMinEntryFeeBdt"
                     type="number"
-                    min={1}
+                    min={0}
                     max={5000}
                     value={settings.creatorMinEntryFeeBdt}
                     onChange={(e) =>
                       setSettings((s) => ({
                         ...s,
-                        creatorMinEntryFeeBdt: Number(e.target.value) || 1,
+                        creatorMinEntryFeeBdt: parseNonNegInt(e.target.value, 5000),
                       }))
                     }
                   />
                 </div>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                Set Required Paid Scrims to <strong className="text-foreground">0</strong> to unlock
+                the welcome bonus immediately upon signup/redemption with 0 paid scrims required.
+              </p>
             </div>
           </CardContent>
         </Card>
 
-        {/* Normal User Referral Settings */}
-        <Card className="border-primary/25">
-          <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Gift className="size-5 text-primary" />
-                Normal User-to-User Referral Config
-              </CardTitle>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold">
-                <input
-                  type="checkbox"
-                  checked={settings.userEnabled}
-                  onChange={(e) => setSettings((s) => ({ ...s, userEnabled: e.target.checked }))}
-                  className="size-4 accent-primary"
-                />
-                {settings.userEnabled ? "Enabled" : "Paused"}
-              </label>
-            </div>
-            <CardDescription>
-              Configure exact qualifying requirements (shown transparently in User Dashboard) and
-              Fixed or Randomized BDT rewards for normal player referrals.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Reward Mode</Label>
+        {/* Right Column: Normal User + Partnership Referral Configs */}
+        <div className="space-y-5">
+          {/* Normal User Referral Settings */}
+          <Card className="border-primary/25">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Gift className="size-5 text-primary" />
+                  Normal User-to-User Referral Config
+                </CardTitle>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={settings.userEnabled}
+                    onChange={(e) => setSettings((s) => ({ ...s, userEnabled: e.target.checked }))}
+                    className="size-4 accent-primary"
+                  />
+                  {settings.userEnabled ? "Enabled" : "Paused"}
+                </label>
+              </div>
+              <CardDescription>
+                Configure qualifying requirements (including 0 for instant unlock) and Fixed or
+                Randomized BDT rewards for normal player referrals.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label>Reward Mode</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["fixed", "random"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setSettings((s) => ({ ...s, userRewardMode: mode }))}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                        settings.userRewardMode === mode
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border/70 bg-background/40 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {mode === "fixed" ? "Fixed BDT Amount" : "Randomized Min–Max Range"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {settings.userRewardMode === "fixed" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="userFixedBdt">Fixed User Reward (BDT)</Label>
+                  <Input
+                    id="userFixedBdt"
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={settings.userFixedBdt}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        userFixedBdt: parseNonNegInt(e.target.value, 10000),
+                      }))
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="userMinBdt">Min Reward (BDT)</Label>
+                    <Input
+                      id="userMinBdt"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={settings.userMinBdt}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          userMinBdt: parseNonNegInt(e.target.value, 10000),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="userMaxBdt">Max Reward (BDT)</Label>
+                    <Input
+                      id="userMaxBdt"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={settings.userMaxBdt}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          userMaxBdt: parseNonNegInt(e.target.value, 10000),
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="userQualifyingScrims">Required Paid Scrims (0 = Instant)</Label>
+                  <Input
+                    id="userQualifyingScrims"
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={settings.userQualifyingScrims}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        userQualifyingScrims: parseNonNegInt(e.target.value, 50),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="userMinEntryFeeBdt">Min Entry Fee (BDT)</Label>
+                  <Input
+                    id="userMinEntryFeeBdt"
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={settings.userMinEntryFeeBdt}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        userMinEntryFeeBdt: parseNonNegInt(e.target.value, 5000),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="userMinTotalSpendBdt">Min Total Spend (BDT)</Label>
+                  <Input
+                    id="userMinTotalSpendBdt"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={settings.userMinTotalSpendBdt}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        userMinTotalSpendBdt: parseNonNegInt(e.target.value, 50000),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Setting Required Paid Scrims &amp; Min Total Spend to{" "}
+                <strong className="text-foreground">0</strong> unlocks rewards immediately upon
+                sign-up. Setting Min Entry Fee to 1+ excludes free ৳0 scrims.
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Partnership Referral Settings */}
+          <Card className="border-amber-500/25">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Handshake className="size-5 text-amber-400" />
+                  Partnership Referral Config
+                </CardTitle>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={settings.partnershipEnabled}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, partnershipEnabled: e.target.checked }))
+                    }
+                    className="size-4 accent-amber-500"
+                  />
+                  {settings.partnershipEnabled ? "Enabled" : "Paused"}
+                </label>
+              </div>
+              <CardDescription>
+                Rewards for approved brand partners with auto-generated Partnership Referral Codes.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-2">
                 {(["fixed", "random"] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
-                    onClick={() => setSettings((s) => ({ ...s, userRewardMode: mode }))}
-                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                      settings.userRewardMode === mode
-                        ? "border-primary bg-primary/15 text-primary"
+                    onClick={() => setSettings((s) => ({ ...s, partnershipRewardMode: mode }))}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      settings.partnershipRewardMode === mode
+                        ? "border-amber-500 bg-amber-500/15 text-amber-300"
                         : "border-border/70 bg-background/40 text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -541,109 +838,114 @@ export function AdminReferralsManager({
                   </button>
                 ))}
               </div>
-            </div>
 
-            {settings.userRewardMode === "fixed" ? (
-              <div className="space-y-2">
-                <Label htmlFor="userFixedBdt">Fixed User Reward (BDT)</Label>
-                <Input
-                  id="userFixedBdt"
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={settings.userFixedBdt}
-                  onChange={(e) =>
-                    setSettings((s) => ({ ...s, userFixedBdt: Number(e.target.value) || 1 }))
-                  }
-                />
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="userMinBdt">Min Reward (BDT)</Label>
+              {settings.partnershipRewardMode === "fixed" ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="partnershipFixedBdt">Fixed Partnership Reward (BDT)</Label>
                   <Input
-                    id="userMinBdt"
+                    id="partnershipFixedBdt"
                     type="number"
-                    min={1}
+                    min={0}
                     max={10000}
-                    value={settings.userMinBdt}
+                    value={settings.partnershipFixedBdt}
                     onChange={(e) =>
-                      setSettings((s) => ({ ...s, userMinBdt: Number(e.target.value) || 1 }))
+                      setSettings((s) => ({
+                        ...s,
+                        partnershipFixedBdt: parseNonNegInt(e.target.value, 10000),
+                      }))
                     }
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="userMaxBdt">Max Reward (BDT)</Label>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="partnershipMinBdt">Min Reward (BDT)</Label>
+                    <Input
+                      id="partnershipMinBdt"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={settings.partnershipMinBdt}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          partnershipMinBdt: parseNonNegInt(e.target.value, 10000),
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="partnershipMaxBdt">Max Reward (BDT)</Label>
+                    <Input
+                      id="partnershipMaxBdt"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={settings.partnershipMaxBdt}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          partnershipMaxBdt: parseNonNegInt(e.target.value, 10000),
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="partnershipQualifyingScrims">Required Paid Scrims</Label>
                   <Input
-                    id="userMaxBdt"
+                    id="partnershipQualifyingScrims"
                     type="number"
-                    min={1}
-                    max={10000}
-                    value={settings.userMaxBdt}
+                    min={0}
+                    max={50}
+                    value={settings.partnershipQualifyingScrims}
                     onChange={(e) =>
-                      setSettings((s) => ({ ...s, userMaxBdt: Number(e.target.value) || 1 }))
+                      setSettings((s) => ({
+                        ...s,
+                        partnershipQualifyingScrims: parseNonNegInt(e.target.value, 50),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="partnershipMinEntryFeeBdt">Min Entry Fee (BDT)</Label>
+                  <Input
+                    id="partnershipMinEntryFeeBdt"
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={settings.partnershipMinEntryFeeBdt}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        partnershipMinEntryFeeBdt: parseNonNegInt(e.target.value, 5000),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="partnershipMinTotalSpendBdt">Min Total Spend (BDT)</Label>
+                  <Input
+                    id="partnershipMinTotalSpendBdt"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={settings.partnershipMinTotalSpendBdt}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        partnershipMinTotalSpendBdt: parseNonNegInt(e.target.value, 50000),
+                      }))
                     }
                   />
                 </div>
               </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="userQualifyingScrims">Required Paid Scrims</Label>
-                <Input
-                  id="userQualifyingScrims"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={settings.userQualifyingScrims}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      userQualifyingScrims: Number(e.target.value) || 1,
-                    }))
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="userMinEntryFeeBdt">Min Entry Fee (BDT)</Label>
-                <Input
-                  id="userMinEntryFeeBdt"
-                  type="number"
-                  min={1}
-                  max={5000}
-                  value={settings.userMinEntryFeeBdt}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      userMinEntryFeeBdt: Number(e.target.value) || 1,
-                    }))
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="userMinTotalSpendBdt">Min Total Spend (BDT)</Label>
-                <Input
-                  id="userMinTotalSpendBdt"
-                  type="number"
-                  min={0}
-                  max={50000}
-                  value={settings.userMinTotalSpendBdt}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      userMinTotalSpendBdt: Math.max(0, Number(e.target.value) || 0),
-                    }))
-                  }
-                />
-              </div>
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              Set Min Total Spend to 0 to only enforce scrim count &amp; minimum entry fee. Free (৳0)
-              giveaway scrims are always excluded.
-            </p>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
 
         <div className="lg:col-span-2 flex justify-end">
           <Button type="submit" disabled={savingSettings} className="glow-primary font-semibold">

@@ -6,6 +6,10 @@ import { settings } from "@/lib/db/schema"
 import { SiteSettingsForm } from "@/components/admin/site-settings-form"
 import { PayoutMethodsManager } from "@/components/admin/payout-methods-manager"
 import { getAllPayoutMethods } from "@/lib/queries/payout-methods"
+import {
+  parseChampionRushRoomWhatsappLinks,
+  parseRoomMultiplier,
+} from "@/lib/room-multiplier"
 
 export const dynamic = "force-dynamic"
 export const metadata = { title: "Settings — RushX Organization Admin" }
@@ -19,6 +23,10 @@ export default async function AdminSettingsPage() {
     getAllPayoutMethods(),
   ])
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]))
+  const roomMultiplier = parseRoomMultiplier(map.room_multiplier, map.show_room2)
+  const championRushRoomWhatsappLinks = parseChampionRushRoomWhatsappLinks(
+    map.champion_rush_room_whatsapp_links
+  )
 
   return (
     <div className="flex flex-col gap-6">
@@ -38,8 +46,10 @@ export default async function AdminSettingsPage() {
         supportWhatsapp={map.support_whatsapp ?? "+8801831510108"}
         championRushWhatsappUrl={map.champion_rush_whatsapp_url ?? "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"}
         championRush3pmWhatsappUrl={map.champion_rush_3pm_whatsapp_url ?? "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"}
+        championRushRoomWhatsappLinks={championRushRoomWhatsappLinks}
         supportKoriUrl={map.support_kori_url ?? "https://www.supportkori.com/rushxorg"}
         showRoom2={map.show_room2 === "true"}
+        roomMultiplier={roomMultiplier}
         maintenanceMode={map.maintenance_mode === "true"}
         staffPortalPath={map.staff_portal_path ?? "/staff-login"}
         fridayScrimsOverride={map.friday_scrims_override ?? "auto"}

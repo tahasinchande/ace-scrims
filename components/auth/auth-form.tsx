@@ -15,10 +15,16 @@ type Mode = "sign-in" | "sign-up"
 type ReferralCheckState =
   | { status: "idle" }
   | { status: "checking" }
-  | { status: "valid"; type: "creator" | "user"; referrerName: string; code: string }
+  | { status: "valid"; type: "creator" | "partnership" | "user"; referrerName: string; code: string }
   | { status: "invalid"; reason: string }
 
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({
+  mode,
+  referralsEnabled = true,
+}: {
+  mode: Mode
+  referralsEnabled?: boolean
+}) {
   const router = useRouter()
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
@@ -34,7 +40,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
 
   // Prefill referral code on sign-up from ?ref= query parameter or previously staged cookie
   useEffect(() => {
-    if (mode !== "sign-up" || typeof window === "undefined") return
+    if (mode !== "sign-up" || !referralsEnabled || typeof window === "undefined") return
     let active = true
 
     const params = new URLSearchParams(window.location.search)
@@ -94,11 +100,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
     return () => {
       active = false
     }
-  }, [mode])
+  }, [mode, referralsEnabled])
 
   // Debounced live validation when user types a referral code manually
   useEffect(() => {
-    if (mode !== "sign-up") return
+    if (mode !== "sign-up" || !referralsEnabled) return
     const trimmed = referralCode.trim().toUpperCase()
     if (!trimmed) {
       setRefCheck({ status: "idle" })
@@ -107,8 +113,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
     if (refCheck.status === "valid" && refCheck.code === trimmed) {
       return
     }
-    if (trimmed.length < 4) {
-      setRefCheck({ status: "invalid", reason: "Referral codes are at least 4 characters." })
+    if (trimmed.length < 3) {
+      setRefCheck({ status: "invalid", reason: "Referral codes are at least 3 characters." })
       return
     }
 
@@ -144,10 +150,10 @@ export function AuthForm({ mode }: { mode: Mode }) {
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [referralCode, mode])
+  }, [referralCode, mode, referralsEnabled])
 
   async function stageReferralBeforeSignup(): Promise<boolean> {
-    if (mode !== "sign-up") return true
+    if (mode !== "sign-up" || !referralsEnabled) return true
     const trimmed = referralCode.trim().toUpperCase()
     if (!trimmed) {
       await fetch("/api/referrals/stage", { method: "DELETE" }).catch(() => null)
@@ -338,7 +344,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         </div>
       </div>
 
-      {mode === "sign-up" && (
+      {mode === "sign-up" && referralsEnabled && (
         <div className="dc-metric-cell flex flex-col gap-2 rounded-xl p-3.5">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="referralCode" className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -353,7 +359,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
             id="referralCode"
             value={referralCode}
             onChange={(e) => setReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))}
-            placeholder="Enter Creator or Player referral code"
+            placeholder="Enter Creator, Partner, or Player code"
             maxLength={24}
             autoComplete="off"
             className="h-10 rounded-lg border-violet-300/15 bg-[#080c1d]/90 font-mono uppercase tracking-wider text-white placeholder:text-slate-500"
@@ -366,8 +372,12 @@ export function AuthForm({ mode }: { mode: Mode }) {
           {refCheck.status === "valid" && (
             <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
               <CheckCircle2 className="size-3.5 shrink-0" />
-              {refCheck.type === "creator" ? "Verified Creator Code" : "Valid Player Code"} by{" "}
-              <span className="font-bold">{refCheck.referrerName}</span> — works with both Email &amp; Google sign-up.
+              {refCheck.type === "creator"
+                ? "Verified Creator Code"
+                : refCheck.type === "partnership"
+                  ? "Verified Partnership Code"
+                  : "Valid Player Code"}{" "}
+              by <span className="font-bold">{refCheck.referrerName}</span> — works with both Email &amp; Google sign-up.
             </p>
           )}
           {refCheck.status === "invalid" && (

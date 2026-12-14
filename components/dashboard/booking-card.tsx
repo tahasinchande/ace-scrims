@@ -6,7 +6,12 @@ import { Button } from "@/components/ui/button"
 import type { UserBooking } from "@/lib/queries/dashboard"
 import { bdt, formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { Clock, MapPin, KeyRound, Eye, EyeOff, Copy, Check, Trophy, Lock, MessageCircle } from "lucide-react"
+import {
+  formatScrimLobbyMeta,
+  resolveChampionRushWhatsappChannel,
+  type ChampionRushRoomWhatsappMap,
+} from "@/lib/room-multiplier"
+import { Clock, Layers, KeyRound, Eye, EyeOff, Copy, Check, Trophy, Lock, MessageCircle } from "lucide-react"
 
 const statusStyles: Record<string, string> = {
   confirmed: "bg-success/15 text-success border-success/30",
@@ -38,11 +43,13 @@ export function BookingCard({
   mainWhatsappUrl = "https://whatsapp.com/channel/0029Va9xyz",
   championRushWhatsappUrl = "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V",
   championRush3pmWhatsappUrl = "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V",
+  championRushRoomWhatsappLinks = {},
 }: {
   booking: UserBooking
   mainWhatsappUrl?: string
   championRushWhatsappUrl?: string
   championRush3pmWhatsappUrl?: string
+  championRushRoomWhatsappLinks?: ChampionRushRoomWhatsappMap
 }) {
   const [showPassword, setShowPassword] = useState(false)
   const scrim = booking.scrim
@@ -60,8 +67,8 @@ export function BookingCard({
                 {scrim.startTime} · {formatDate(scrim.scrimDate)}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <MapPin className="size-3.5 text-cyan-300/80" aria-hidden />
-                {scrim.map} · {scrim.mode}
+                <Layers className="size-3.5 text-cyan-300/80" aria-hidden />
+                {formatScrimLobbyMeta(scrim)}
               </span>
             </p>
           )}
@@ -104,19 +111,20 @@ export function BookingCard({
           )
         )
 
-        const is3pmCR = Boolean(
-          scrim && (
-            scrim.id?.includes("3pm-cr") ||
-            scrim.slug?.includes("3-pm-champion-rush") ||
-            scrim.title?.toLowerCase().includes("3 pm champion rush") ||
-            (scrim.title?.toLowerCase().includes("champion rush") && (scrim.startTime?.includes("3:00") || scrim.startTime?.includes("15:00")))
-          )
-        )
+        const resolvedCR = scrim
+          ? resolveChampionRushWhatsappChannel(scrim, {
+              default10pmUrl: championRushWhatsappUrl,
+              default3pmUrl: championRush3pmWhatsappUrl,
+              roomLinks: championRushRoomWhatsappLinks,
+            })
+          : {
+              url: championRushWhatsappUrl || "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V",
+              label: "Official Champion Rush WhatsApp Channel",
+              isCustomRoomLink: false,
+            }
 
-        const targetCRWhatsappUrl = (is3pmCR ? championRush3pmWhatsappUrl : championRushWhatsappUrl) || "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"
-        const crChannelLabel = is3pmCR
-          ? "Official 3 PM Champion Rush WhatsApp Channel"
-          : "Official 10 PM Champion Rush WhatsApp Channel"
+        const targetCRWhatsappUrl = resolvedCR.url
+        const crChannelLabel = resolvedCR.label
 
         const mainUrl = mainWhatsappUrl || "https://whatsapp.com/channel/0029Va9xyz"
 

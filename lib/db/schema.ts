@@ -577,6 +577,31 @@ export const creatorWithdrawals = pgTable("creator_withdrawals", {
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })
 
+export const partnershipApplications = pgTable("partnership_applications", {
+  id: text("id").primaryKey(),
+  userId: text("userId")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  brandName: text("brandName").notNull(),
+  logoUrl: text("logoUrl"),
+  headline: text("headline").notNull(),
+  tagline: text("tagline"),
+  targetUrl: text("targetUrl").notNull(),
+  contactWhatsapp: text("contactWhatsapp").notNull(),
+  contactEmail: text("contactEmail").notNull(),
+  adTier: text("adTier").notNull().default("marquee_partner"), // marquee_partner | paid_ad | sponsored_event
+  requestedReferralCode: text("requestedReferralCode"),
+  notes: text("notes"),
+  status: text("status").notNull().default("pending"), // pending | approved | rejected
+  referralCode: text("referralCode").unique(),
+  marqueeItemId: text("marqueeItemId"),
+  adminNote: text("adminNote"),
+  reviewedBy: text("reviewedBy"),
+  reviewedAt: timestamp("reviewedAt"),
+  createdAt: timestamp("createdAt").notNull().defaultNow(),
+  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+})
+
 export type ChatSession = typeof chatSessions.$inferSelect
 export type ChatModerationLog = typeof chatModerationLogs.$inferSelect
 export type EmailLog = typeof emailLogs.$inferSelect
@@ -584,5 +609,6 @@ export type CreatorApplication = typeof creatorApplications.$inferSelect
 export type Referral = typeof referrals.$inferSelect
 export type ReferralQualifyingBooking = typeof referralQualifyingBookings.$inferSelect
 export type PartnershipItem = typeof partnershipItems.$inferSelect
+export type PartnershipApplication = typeof partnershipApplications.$inferSelect
 export type CreatorWalletTransaction = typeof creatorWalletTransactions.$inferSelect
 export type CreatorWithdrawal = typeof creatorWithdrawals.$inferSelect

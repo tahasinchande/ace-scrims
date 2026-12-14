@@ -1341,6 +1341,7 @@ export async function setSetting(key: string, value: string): Promise<{ ok: bool
       "support_whatsapp",
       "champion_rush_whatsapp_url",
       "champion_rush_3pm_whatsapp_url",
+      "champion_rush_room_whatsapp_links",
       "support_kori_url",
       "show_room2",
       "room_multiplier",
@@ -1363,6 +1364,26 @@ export async function setSetting(key: string, value: string): Promise<{ ok: bool
       return {
         ok: false,
         error: `Invalid URL scheme for "${key}". Use https://, http://, or a relative path.`,
+      }
+    }
+    if (key === "champion_rush_room_whatsapp_links" && value.trim().length > 0) {
+      let parsedMap: unknown
+      try {
+        parsedMap = JSON.parse(value)
+      } catch {
+        return { ok: false, error: "Invalid JSON for Champion Rush room WhatsApp links." }
+      }
+      if (!parsedMap || typeof parsedMap !== "object" || Array.isArray(parsedMap)) {
+        return { ok: false, error: "Champion Rush room WhatsApp links must be a JSON object." }
+      }
+      for (const [roomKey, roomUrl] of Object.entries(parsedMap as Record<string, unknown>)) {
+        const cleanUrl = typeof roomUrl === "string" ? roomUrl.trim() : ""
+        if (cleanUrl && !isSafeHttpOrRelativeUrl(cleanUrl)) {
+          return {
+            ok: false,
+            error: `Invalid WhatsApp URL for "${roomKey}". Use https:// or http://.`,
+          }
+        }
       }
     }
     await db
@@ -1452,6 +1473,7 @@ export async function saveAllSiteSettings(
       "support_whatsapp",
       "champion_rush_whatsapp_url",
       "champion_rush_3pm_whatsapp_url",
+      "champion_rush_room_whatsapp_links",
       "support_kori_url",
       "show_room2",
       "room_multiplier",
@@ -1470,10 +1492,10 @@ export async function saveAllSiteSettings(
       "showcase_highlight_note",
     ])
 
-    const entriesToSave: Array<[string, string]> = []
+    const entriesMap = new Map<string, string>()
     for (const [key, val] of Object.entries(settingsMap)) {
       if (!allowedKeys.has(key)) continue
-      const strVal = String(val ?? "")
+      let strVal = String(val ?? "")
       if (
         URL_SETTING_KEYS.has(key) &&
         strVal.trim().length > 0 &&
@@ -1484,10 +1506,47 @@ export async function saveAllSiteSettings(
           error: `Invalid URL scheme for "${key}". Use https://, http://, or a relative path.`,
         }
       }
-      entriesToSave.push([key, strVal])
+      if (key === "champion_rush_room_whatsapp_links") {
+        if (strVal.trim().length === 0) {
+          strVal = "{}"
+        } else {
+          let parsedLinks: unknown
+          try {
+            parsedLinks = JSON.parse(strVal)
+          } catch {
+            return { ok: false, error: "Invalid JSON for Champion Rush room WhatsApp links." }
+          }
+          if (!parsedLinks || typeof parsedLinks !== "object" || Array.isArray(parsedLinks)) {
+            return { ok: false, error: "Champion Rush room WhatsApp links must be a JSON object." }
+          }
+          const sanitizedLinks: Record<string, string> = {}
+          for (const [roomKey, roomUrl] of Object.entries(parsedLinks as Record<string, unknown>)) {
+            const cleanKey = roomKey.trim()
+            const cleanUrl = typeof roomUrl === "string" ? roomUrl.trim() : ""
+            if (!cleanKey || !cleanUrl) continue
+            if (!isSafeHttpOrRelativeUrl(cleanUrl)) {
+              return {
+                ok: false,
+                error: `Invalid WhatsApp URL for "${cleanKey}". Use https:// or http://.`,
+              }
+            }
+            sanitizedLinks[cleanKey] = cleanUrl
+          }
+          strVal = JSON.stringify(sanitizedLinks)
+        }
+      }
+      if (key === "room_multiplier") {
+        const parsedMult = Number.parseInt(strVal.trim(), 10)
+        const clamped = Number.isFinite(parsedMult)
+          ? Math.min(10, Math.max(1, parsedMult))
+          : 1
+        strVal = String(clamped)
+        entriesMap.set("show_room2", clamped >= 2 ? "true" : "false")
+      }
+      entriesMap.set(key, strVal)
     }
 
-    for (const [key, strVal] of entriesToSave) {
+    for (const [key, strVal] of entriesMap.entries()) {
       await db
         .insert(settings)
         .values({ key, value: strVal, updatedAt: new Date() })
@@ -1500,6 +1559,9 @@ export async function saveAllSiteSettings(
     await logActivity(admin.id, admin.role, "batch_update_settings")
     revalidatePath("/", "layout")
     revalidatePath("/admin/settings")
+    revalidatePath("/admin/scrims")
+    revalidatePath("/dashboard")
+    revalidatePath("/dashboard/scrims")
     revalidatePath("/")
     revalidatePath("/scrims")
     revalidatePath("/results")
@@ -1676,42 +1738,45 @@ export async function adjustUserCreditsAction(input: CreditAdjustmentInput) {
       return { ok: false, error: `Amount to ${actionType} must be greater than ৳0.` }
     }
 
-    // Fetch target user
-    const targetRows = await db
-      .select({ id: user.id, name: user.name, email: user.email, balance: user.balance })
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1)
-
-    const targetUser = targetRows[0]
-    if (!targetUser) {
-      return { ok: false, error: "Target user account not found." }
-    }
-
-    const currentBalance = Number(targetUser.balance ?? 0)
-    let newBalance = currentBalance
-    let diff = 0
-
-    if (actionType === "add") {
-      newBalance = currentBalance + amount
-      diff = amount
-    } else if (actionType === "deduct") {
-      if (currentBalance < amount) {
-        return {
-          ok: false,
-          error: `Cannot deduct ৳${amount}. User currently has only ৳${currentBalance} in their balance.`,
-        }
-      }
-      newBalance = currentBalance - amount
-      diff = -amount
-    } else if (actionType === "set") {
-      newBalance = amount
-      diff = newBalance - currentBalance
-    }
-
     const trxId = randomUUID()
 
-    await db.transaction(async (tx) => {
+    // Perform row lock, balance read, validation, and ledger writes atomically inside a single transaction
+    // to prevent concurrent double-deduction / TOCTOU race conditions.
+    const txOutcome = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR UPDATE`)
+
+      const targetRows = await tx
+        .select({ id: user.id, name: user.name, email: user.email, balance: user.balance })
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1)
+
+      const targetUser = targetRows[0]
+      if (!targetUser) {
+        return { ok: false as const, error: "Target user account not found." }
+      }
+
+      const currentBalance = Number(targetUser.balance ?? 0)
+      let newBalance = currentBalance
+      let diff = 0
+
+      if (actionType === "add") {
+        newBalance = currentBalance + amount
+        diff = amount
+      } else if (actionType === "deduct") {
+        if (currentBalance < amount) {
+          return {
+            ok: false as const,
+            error: `Cannot deduct ৳${amount}. User currently has only ৳${currentBalance} in their balance.`,
+          }
+        }
+        newBalance = currentBalance - amount
+        diff = -amount
+      } else if (actionType === "set") {
+        newBalance = amount
+        diff = newBalance - currentBalance
+      }
+
       // 1. Update user balance
       await tx
         .update(user)
@@ -1754,7 +1819,21 @@ export async function adjustUserCreditsAction(input: CreditAdjustmentInput) {
         },
         createdAt: new Date(),
       })
+
+      return {
+        ok: true as const,
+        targetUser,
+        currentBalance,
+        newBalance,
+        diff,
+      }
     })
+
+    if (!txOutcome.ok) {
+      return { ok: false, error: txOutcome.error }
+    }
+
+    const { targetUser, currentBalance, newBalance, diff } = txOutcome
 
     // In-app notification to the target user (non-blocking)
     try {

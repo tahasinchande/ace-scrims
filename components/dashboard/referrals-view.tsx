@@ -72,6 +72,7 @@ export function DashboardReferralsView({
     isGoogleUser: boolean
     alreadyRedeemed: boolean
     canRedeem: boolean
+    anyReferralEnabled?: boolean
     windowExpired: boolean
     windowEndsAt: string | null
   }
@@ -144,8 +145,9 @@ export function DashboardReferralsView({
   function handleWithdrawalSubmit(e: React.FormEvent) {
     e.preventDefault()
     const amountNum = Number(withdrawAmount)
-    if (!Number.isFinite(amountNum) || amountNum < settings.creatorMinWithdrawalBdt) {
-      toast.error(`Minimum withdrawal amount is ৳${settings.creatorMinWithdrawalBdt}.`)
+    const minW = Math.max(1, settings.creatorMinWithdrawalBdt)
+    if (!Number.isFinite(amountNum) || amountNum < minW) {
+      toast.error(`Minimum withdrawal amount is ৳${minW}.`)
       return
     }
     if (amountNum > creatorWallet.balanceBdt) {
@@ -217,6 +219,14 @@ export function DashboardReferralsView({
         </div>
       </div>
 
+      {!settings.masterReferralsEnabled && (
+        <div className="dc-surface rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <strong className="font-semibold text-amber-100">Referral Program Paused:</strong> New
+          referral code redemptions and rewards are temporarily paused by the administrator. Existing
+          earnings and balances remain safe in your wallet.
+        </div>
+      )}
+
       {/* 6-Hour One-Time Referral Redemption Card (Gmail / New Users) */}
       <ReferralRedeemCard
         isGoogleUser={redemption.isGoogleUser}
@@ -224,6 +234,7 @@ export function DashboardReferralsView({
         referredByCode={referredByCode}
         referredByType={referredByType}
         canRedeem={redemption.canRedeem}
+        anyReferralEnabled={redemption.anyReferralEnabled ?? settings.masterReferralsEnabled}
         windowExpired={redemption.windowExpired}
         windowEndsAt={redemption.windowEndsAt}
       />
@@ -304,9 +315,12 @@ export function DashboardReferralsView({
                   You earn <strong className="text-emerald-400">৳{settings.creatorPerSignupPayoutBdt}</strong>{" "}
                   in your separate Creator Wallet per valid signup on your code. Referred players also
                   unlock an estimated{" "}
-                  <strong className="text-foreground">{declaredCreatorUserBonus}</strong> welcome bonus
-                  after {settings.creatorQualifyingScrims} qualifying paid scrim
-                  {settings.creatorQualifyingScrims > 1 ? "s" : ""}.
+                  <strong className="text-foreground">{declaredCreatorUserBonus}</strong> welcome bonus{" "}
+                  {settings.creatorQualifyingScrims === 0
+                    ? "instantly upon sign-up (0 paid scrims required)."
+                    : `after ${settings.creatorQualifyingScrims} qualifying paid scrim${
+                        settings.creatorQualifyingScrims > 1 ? "s" : ""
+                      }.`}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -563,8 +577,12 @@ export function DashboardReferralsView({
                   <Gift className="size-5 text-primary" />
                   Your Player Referral Code
                 </CardTitle>
-                <Badge variant={settings.userEnabled ? "default" : "secondary"}>
-                  {settings.userEnabled ? "Active" : "Paused"}
+                <Badge
+                  variant={
+                    settings.masterReferralsEnabled && settings.userEnabled ? "default" : "secondary"
+                  }
+                >
+                  {settings.masterReferralsEnabled && settings.userEnabled ? "Active" : "Paused"}
                 </Badge>
               </div>
               <CardDescription>
@@ -583,8 +601,11 @@ export function DashboardReferralsView({
                   <li className="flex items-center justify-between gap-2">
                     <span>Required Paid Scrims Played</span>
                     <strong className="font-mono text-foreground">
-                      {settings.userQualifyingScrims} paid scrim
-                      {settings.userQualifyingScrims > 1 ? "s" : ""}
+                      {settings.userQualifyingScrims === 0
+                        ? "0 (Instant on Sign-Up)"
+                        : `${settings.userQualifyingScrims} paid scrim${
+                            settings.userQualifyingScrims > 1 ? "s" : ""
+                          }`}
                     </strong>
                   </li>
                   <li className="flex items-center justify-between gap-2">

@@ -2,10 +2,11 @@ import "server-only"
 
 import { randomBytes, randomInt, randomUUID } from "crypto"
 import { and, desc, eq, ne, sql } from "drizzle-orm"
-import { db } from "@/lib/db"
+import { db, ensurePartnershipApplicationsTable } from "@/lib/db"
 import {
   creatorApplications,
   creatorWalletTransactions,
+  partnershipApplications,
   referralQualifyingBookings,
   referrals,
   settings,
@@ -15,11 +16,15 @@ import {
 import { notifyUser } from "@/lib/notify"
 
 export type ReferralRewardMode = "fixed" | "random"
+export type ReferralTierType = "creator" | "partnership" | "user"
 
 export const REFERRAL_REDEEM_WINDOW_HOURS = 6
 export const REFERRAL_REDEEM_WINDOW_MS = REFERRAL_REDEEM_WINDOW_HOURS * 60 * 60 * 1000
 
 export type ReferralProgramSettings = {
+  // Master Kill-Switch for the entire referral system (overrides all tiers when false)
+  masterReferralsEnabled: boolean
+  // Content Creator referral tier
   creatorEnabled: boolean
   // Internal actual reward credited to the REFERRED USER after qualifying paid scrim(s)
   creatorRewardMode: ReferralRewardMode
@@ -36,7 +41,16 @@ export type ReferralProgramSettings = {
   // Creator's own separate wallet payout per valid signup using their code
   creatorPerSignupPayoutBdt: number
   creatorMinWithdrawalBdt: number
-  // Normal user-to-user referral config
+  // Partnership referral tier
+  partnershipEnabled: boolean
+  partnershipRewardMode: ReferralRewardMode
+  partnershipFixedBdt: number
+  partnershipMinBdt: number
+  partnershipMaxBdt: number
+  partnershipQualifyingScrims: number
+  partnershipMinEntryFeeBdt: number
+  partnershipMinTotalSpendBdt: number
+  // Normal user-to-user referral tier
   userEnabled: boolean
   userRewardMode: ReferralRewardMode
   userFixedBdt: number
@@ -56,6 +70,7 @@ export const REFERRAL_SETTINGS_KEY = "referral_program_config"
 export const REFERRAL_COOKIE_NAME = "ace_ref_code"
 
 export const DEFAULT_REFERRAL_SETTINGS: ReferralProgramSettings = {
+  masterReferralsEnabled: true,
   creatorEnabled: true,
   creatorRewardMode: "fixed",
   creatorFixedBdt: 15,
@@ -69,6 +84,14 @@ export const DEFAULT_REFERRAL_SETTINGS: ReferralProgramSettings = {
   creatorDeclaredMaxBdt: 50,
   creatorPerSignupPayoutBdt: 5,
   creatorMinWithdrawalBdt: 100,
+  partnershipEnabled: true,
+  partnershipRewardMode: "fixed",
+  partnershipFixedBdt: 15,
+  partnershipMinBdt: 10,
+  partnershipMaxBdt: 30,
+  partnershipQualifyingScrims: 1,
+  partnershipMinEntryFeeBdt: 1,
+  partnershipMinTotalSpendBdt: 0,
   userEnabled: true,
   userRewardMode: "fixed",
   userFixedBdt: 10,
@@ -77,6 +100,29 @@ export const DEFAULT_REFERRAL_SETTINGS: ReferralProgramSettings = {
   userQualifyingScrims: 2,
   userMinEntryFeeBdt: 1,
   userMinTotalSpendBdt: 0,
+}
+
+export function isReferralTierEnabled(
+  cfg: Pick<
+    ReferralProgramSettings,
+    "masterReferralsEnabled" | "creatorEnabled" | "partnershipEnabled" | "userEnabled"
+  >,
+  tier: ReferralTierType
+): boolean {
+  if (!cfg.masterReferralsEnabled) return false
+  if (tier === "creator") return Boolean(cfg.creatorEnabled)
+  if (tier === "partnership") return Boolean(cfg.partnershipEnabled)
+  return Boolean(cfg.userEnabled)
+}
+
+export function isAnyReferralEnabled(
+  cfg: Pick<
+    ReferralProgramSettings,
+    "masterReferralsEnabled" | "creatorEnabled" | "partnershipEnabled" | "userEnabled"
+  >
+): boolean {
+  if (!cfg.masterReferralsEnabled) return false
+  return Boolean(cfg.creatorEnabled || cfg.partnershipEnabled || cfg.userEnabled)
 }
 
 export function toPublicReferralSettings(
@@ -105,94 +151,172 @@ export function normalizeReferralCode(raw: string | null | undefined): string {
     .slice(0, 24)
 }
 
+function parseFiniteIntOrFallback(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (value === null || value === undefined || value === "") return fallback
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, Math.round(parsed)))
+}
+
 export function sanitizeReferralSettings(
   partial?: Partial<ReferralProgramSettings> | null
 ): ReferralProgramSettings {
   const merged = { ...DEFAULT_REFERRAL_SETTINGS, ...(partial ?? {}) }
-  const clampInt = (n: unknown, min: number, max: number, fallback: number) => {
-    const parsed = Number(n)
-    if (!Number.isFinite(parsed)) return fallback
-    return Math.min(max, Math.max(min, Math.round(parsed)))
-  }
 
-  const creatorMinBdt = clampInt(merged.creatorMinBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.creatorMinBdt)
+  const creatorMinBdt = parseFiniteIntOrFallback(
+    merged.creatorMinBdt,
+    0,
+    10000,
+    DEFAULT_REFERRAL_SETTINGS.creatorMinBdt
+  )
   const creatorMaxBdt = Math.max(
     creatorMinBdt,
-    clampInt(merged.creatorMaxBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.creatorMaxBdt)
+    parseFiniteIntOrFallback(merged.creatorMaxBdt, 0, 10000, DEFAULT_REFERRAL_SETTINGS.creatorMaxBdt)
   )
-  const creatorDeclaredMinBdt = clampInt(
+  const creatorDeclaredMinBdt = parseFiniteIntOrFallback(
     merged.creatorDeclaredMinBdt,
-    1,
+    0,
     10000,
     DEFAULT_REFERRAL_SETTINGS.creatorDeclaredMinBdt
   )
   const creatorDeclaredMaxBdt = Math.max(
     creatorDeclaredMinBdt,
-    clampInt(merged.creatorDeclaredMaxBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.creatorDeclaredMaxBdt)
+    parseFiniteIntOrFallback(
+      merged.creatorDeclaredMaxBdt,
+      0,
+      10000,
+      DEFAULT_REFERRAL_SETTINGS.creatorDeclaredMaxBdt
+    )
   )
-  const userMinBdt = clampInt(merged.userMinBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.userMinBdt)
+  const partnershipMinBdt = parseFiniteIntOrFallback(
+    merged.partnershipMinBdt,
+    0,
+    10000,
+    DEFAULT_REFERRAL_SETTINGS.partnershipMinBdt
+  )
+  const partnershipMaxBdt = Math.max(
+    partnershipMinBdt,
+    parseFiniteIntOrFallback(
+      merged.partnershipMaxBdt,
+      0,
+      10000,
+      DEFAULT_REFERRAL_SETTINGS.partnershipMaxBdt
+    )
+  )
+  const userMinBdt = parseFiniteIntOrFallback(
+    merged.userMinBdt,
+    0,
+    10000,
+    DEFAULT_REFERRAL_SETTINGS.userMinBdt
+  )
   const userMaxBdt = Math.max(
     userMinBdt,
-    clampInt(merged.userMaxBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.userMaxBdt)
+    parseFiniteIntOrFallback(merged.userMaxBdt, 0, 10000, DEFAULT_REFERRAL_SETTINGS.userMaxBdt)
   )
 
   return {
+    masterReferralsEnabled:
+      merged.masterReferralsEnabled !== undefined ? Boolean(merged.masterReferralsEnabled) : true,
     creatorEnabled: Boolean(merged.creatorEnabled),
     creatorRewardMode: merged.creatorRewardMode === "random" ? "random" : "fixed",
-    creatorFixedBdt: clampInt(merged.creatorFixedBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.creatorFixedBdt),
+    creatorFixedBdt: parseFiniteIntOrFallback(
+      merged.creatorFixedBdt,
+      0,
+      10000,
+      DEFAULT_REFERRAL_SETTINGS.creatorFixedBdt
+    ),
     creatorMinBdt,
     creatorMaxBdt,
-    creatorQualifyingScrims: clampInt(
+    creatorQualifyingScrims: parseFiniteIntOrFallback(
       merged.creatorQualifyingScrims,
-      1,
+      0,
       50,
       DEFAULT_REFERRAL_SETTINGS.creatorQualifyingScrims
     ),
-    creatorMinEntryFeeBdt: clampInt(
+    creatorMinEntryFeeBdt: parseFiniteIntOrFallback(
       merged.creatorMinEntryFeeBdt,
-      1,
+      0,
       5000,
       DEFAULT_REFERRAL_SETTINGS.creatorMinEntryFeeBdt
     ),
     creatorDeclaredMode: merged.creatorDeclaredMode === "fixed" ? "fixed" : "random",
-    creatorDeclaredFixedBdt: clampInt(
+    creatorDeclaredFixedBdt: parseFiniteIntOrFallback(
       merged.creatorDeclaredFixedBdt,
-      1,
+      0,
       10000,
       DEFAULT_REFERRAL_SETTINGS.creatorDeclaredFixedBdt
     ),
     creatorDeclaredMinBdt,
     creatorDeclaredMaxBdt,
-    creatorPerSignupPayoutBdt: clampInt(
+    creatorPerSignupPayoutBdt: parseFiniteIntOrFallback(
       merged.creatorPerSignupPayoutBdt,
       0,
       5000,
       DEFAULT_REFERRAL_SETTINGS.creatorPerSignupPayoutBdt
     ),
-    creatorMinWithdrawalBdt: clampInt(
+    creatorMinWithdrawalBdt: parseFiniteIntOrFallback(
       merged.creatorMinWithdrawalBdt,
-      10,
+      0,
       50000,
       DEFAULT_REFERRAL_SETTINGS.creatorMinWithdrawalBdt
     ),
+    partnershipEnabled:
+      merged.partnershipEnabled !== undefined ? Boolean(merged.partnershipEnabled) : true,
+    partnershipRewardMode: merged.partnershipRewardMode === "random" ? "random" : "fixed",
+    partnershipFixedBdt: parseFiniteIntOrFallback(
+      merged.partnershipFixedBdt,
+      0,
+      10000,
+      DEFAULT_REFERRAL_SETTINGS.partnershipFixedBdt
+    ),
+    partnershipMinBdt,
+    partnershipMaxBdt,
+    partnershipQualifyingScrims: parseFiniteIntOrFallback(
+      merged.partnershipQualifyingScrims,
+      0,
+      50,
+      DEFAULT_REFERRAL_SETTINGS.partnershipQualifyingScrims
+    ),
+    partnershipMinEntryFeeBdt: parseFiniteIntOrFallback(
+      merged.partnershipMinEntryFeeBdt,
+      0,
+      5000,
+      DEFAULT_REFERRAL_SETTINGS.partnershipMinEntryFeeBdt
+    ),
+    partnershipMinTotalSpendBdt: parseFiniteIntOrFallback(
+      merged.partnershipMinTotalSpendBdt,
+      0,
+      50000,
+      DEFAULT_REFERRAL_SETTINGS.partnershipMinTotalSpendBdt
+    ),
     userEnabled: Boolean(merged.userEnabled),
     userRewardMode: merged.userRewardMode === "random" ? "random" : "fixed",
-    userFixedBdt: clampInt(merged.userFixedBdt, 1, 10000, DEFAULT_REFERRAL_SETTINGS.userFixedBdt),
+    userFixedBdt: parseFiniteIntOrFallback(
+      merged.userFixedBdt,
+      0,
+      10000,
+      DEFAULT_REFERRAL_SETTINGS.userFixedBdt
+    ),
     userMinBdt,
     userMaxBdt,
-    userQualifyingScrims: clampInt(
+    userQualifyingScrims: parseFiniteIntOrFallback(
       merged.userQualifyingScrims,
-      1,
+      0,
       50,
       DEFAULT_REFERRAL_SETTINGS.userQualifyingScrims
     ),
-    userMinEntryFeeBdt: clampInt(
+    userMinEntryFeeBdt: parseFiniteIntOrFallback(
       merged.userMinEntryFeeBdt,
-      1,
+      0,
       5000,
       DEFAULT_REFERRAL_SETTINGS.userMinEntryFeeBdt
     ),
-    userMinTotalSpendBdt: clampInt(
+    userMinTotalSpendBdt: parseFiniteIntOrFallback(
       merged.userMinTotalSpendBdt,
       0,
       50000,
@@ -262,19 +386,33 @@ export async function isReferralCodeTaken(
 ): Promise<boolean> {
   const normalized = normalizeReferralCode(code)
   if (!normalized) return false
+  await ensurePartnershipApplicationsTable()
+
   const creatorCondition = excludeApplicationId
     ? and(eq(creatorApplications.referralCode, normalized), ne(creatorApplications.id, excludeApplicationId))
     : eq(creatorApplications.referralCode, normalized)
 
-  const [uRows, cRows] = await Promise.all([
+  const partnerCondition = excludeApplicationId
+    ? and(
+        eq(partnershipApplications.referralCode, normalized),
+        ne(partnershipApplications.id, excludeApplicationId)
+      )
+    : eq(partnershipApplications.referralCode, normalized)
+
+  const [uRows, cRows, pRows] = await Promise.all([
     db.select({ id: user.id }).from(user).where(eq(user.referralCode, normalized)).limit(1),
     db
       .select({ id: creatorApplications.id })
       .from(creatorApplications)
       .where(creatorCondition)
       .limit(1),
+    db
+      .select({ id: partnershipApplications.id })
+      .from(partnershipApplications)
+      .where(partnerCondition)
+      .limit(1),
   ])
-  return uRows.length > 0 || cRows.length > 0
+  return uRows.length > 0 || cRows.length > 0 || pRows.length > 0
 }
 
 async function isCodeTaken(code: string): Promise<boolean> {
@@ -305,9 +443,9 @@ export async function ensureUserReferralCode(
     if (!row || row.banned || row.isTrashed) return null
     if (row.referralCode) return row.referralCode
 
-    const prefix = makeSlugPrefix(userName || row.name, "ACE", 4)
+    const prefix = makeSlugPrefix(userName || row.name, "RX", 4)
     for (let attempt = 0; attempt < 8; attempt++) {
-      const candidate = `ACE${prefix}${makeCodeSuffix(4)}`.slice(0, 14)
+      const candidate = `RX${prefix}${makeCodeSuffix(4)}`.slice(0, 14)
       if (await isCodeTaken(candidate)) continue
       try {
         const updated = await db
@@ -359,10 +497,35 @@ export async function generateUniqueCreatorReferralCode(
   return `CR-${makeCodeSuffix(8)}`
 }
 
+/**
+ * Generates a unique Partnership referral code upon admin approval.
+ */
+export async function generateUniquePartnershipReferralCode(
+  brandName: string,
+  preferredCustomCode?: string | null
+): Promise<string> {
+  const custom = normalizeReferralCode(preferredCustomCode)
+  if (custom.length >= 3 && custom.length <= 24) {
+    if (!(await isCodeTaken(custom))) {
+      return custom
+    }
+  }
+
+  const prefix = makeSlugPrefix(brandName, "PARTNER", 6)
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const candidate = `PT-${prefix}${makeCodeSuffix(3)}`.slice(0, 16)
+    if (!(await isCodeTaken(candidate))) {
+      return candidate
+    }
+  }
+
+  return `PT-${makeCodeSuffix(8)}`
+}
+
 export type ReferralCodeValidationResult =
   | {
       valid: true
-      type: "creator" | "user"
+      type: ReferralTierType
       code: string
       referrerUserId: string
       referrerName: string
@@ -374,19 +537,24 @@ export type ReferralCodeValidationResult =
     }
 
 /**
- * Validates a referral code against approved Content Creators first, then eligible Users.
- * Enforces program enabled toggles and blocks self-referral.
+ * Validates a referral code against approved Content Creators, approved Partnerships,
+ * and then eligible Users. Enforces master kill-switch, tier toggles, and blocks self-referral.
  */
 export async function validateReferralCode(
   rawCode: string | null | undefined,
   excludeUserId?: string | null
 ): Promise<ReferralCodeValidationResult> {
   const code = normalizeReferralCode(rawCode)
-  if (!code || code.length < 4) {
-    return { valid: false, reason: "Referral code must be at least 4 characters." }
+  if (!code || code.length < 3) {
+    return { valid: false, reason: "Referral code must be at least 3 characters." }
   }
 
   const config = await getReferralSettings()
+  if (!config.masterReferralsEnabled) {
+    return { valid: false, reason: "The referral system is currently paused by the administrator." }
+  }
+
+  await ensurePartnershipApplicationsTable()
 
   // 1. Check approved content creators first
   const creatorRows = await db
@@ -432,7 +600,51 @@ export async function validateReferralCode(
     }
   }
 
-  // 2. Check normal registered users
+  // 2. Check approved partnerships
+  const partnerRows = await db
+    .select({
+      id: partnershipApplications.id,
+      userId: partnershipApplications.userId,
+      brandName: partnershipApplications.brandName,
+      referralCode: partnershipApplications.referralCode,
+      status: partnershipApplications.status,
+    })
+    .from(partnershipApplications)
+    .where(
+      and(
+        eq(partnershipApplications.referralCode, code),
+        eq(partnershipApplications.status, "approved")
+      )
+    )
+    .limit(1)
+
+  if (partnerRows[0]) {
+    const partner = partnerRows[0]
+    if (!config.partnershipEnabled) {
+      return { valid: false, reason: "Partnership referral program is currently paused." }
+    }
+    if (excludeUserId && partner.userId === excludeUserId) {
+      return { valid: false, reason: "Self-referrals are not allowed." }
+    }
+    const partnerAccount = await db
+      .select({ banned: user.banned, isTrashed: user.isTrashed })
+      .from(user)
+      .where(eq(user.id, partner.userId))
+      .limit(1)
+    if (!partnerAccount[0] || partnerAccount[0].banned || partnerAccount[0].isTrashed) {
+      return { valid: false, reason: "This partnership referral code is inactive." }
+    }
+    return {
+      valid: true,
+      type: "partnership",
+      code,
+      referrerUserId: partner.userId,
+      referrerName: partner.brandName,
+      creatorApplicationId: null,
+    }
+  }
+
+  // 3. Check normal registered users
   const userRows = await db
     .select({
       id: user.id,
@@ -478,7 +690,8 @@ export async function creditCreatorSignupPayout(
 ): Promise<{ paid: boolean; amountBdt?: number }> {
   try {
     const config = await getReferralSettings()
-    const perSignupBdt = Math.max(0, Number(config.creatorPerSignupPayoutBdt || 0))
+    if (!isReferralTierEnabled(config, "creator")) return { paid: false }
+    const perSignupBdt = Math.max(0, Number(config.creatorPerSignupPayoutBdt ?? 0))
     if (perSignupBdt <= 0) return { paid: false }
 
     let paidInfo: { creatorUserId: string; code: string; amount: number } | null = null
@@ -585,6 +798,223 @@ export async function creditCreatorSignupPayout(
   }
 }
 
+function computeRewardAmount(
+  mode: ReferralRewardMode,
+  fixedBdt: number,
+  minBdt: number,
+  maxBdt: number
+): number {
+  if (mode === "random") {
+    const low = Math.max(0, Math.min(minBdt, maxBdt))
+    const high = Math.max(low, maxBdt)
+    if (low === high) return low
+    return randomInt(low, high + 1)
+  }
+  return Math.max(0, fixedBdt)
+}
+
+function getTierConfig(config: ReferralProgramSettings, tier: ReferralTierType) {
+  if (tier === "creator") {
+    return {
+      enabled: isReferralTierEnabled(config, "creator"),
+      rewardMode: config.creatorRewardMode,
+      fixedBdt: config.creatorFixedBdt,
+      minBdt: config.creatorMinBdt,
+      maxBdt: config.creatorMaxBdt,
+      requiredScrims: Math.max(0, config.creatorQualifyingScrims),
+      minEntryFeeBdt: Math.max(0, config.creatorMinEntryFeeBdt),
+      requiredSpendBdt: 0,
+      rewardRecipient: "referred_user" as const,
+    }
+  }
+  if (tier === "partnership") {
+    return {
+      enabled: isReferralTierEnabled(config, "partnership"),
+      rewardMode: config.partnershipRewardMode,
+      fixedBdt: config.partnershipFixedBdt,
+      minBdt: config.partnershipMinBdt,
+      maxBdt: config.partnershipMaxBdt,
+      requiredScrims: Math.max(0, config.partnershipQualifyingScrims),
+      minEntryFeeBdt: Math.max(0, config.partnershipMinEntryFeeBdt),
+      requiredSpendBdt: Math.max(0, config.partnershipMinTotalSpendBdt),
+      rewardRecipient: "referrer" as const,
+    }
+  }
+  return {
+    enabled: isReferralTierEnabled(config, "user"),
+    rewardMode: config.userRewardMode,
+    fixedBdt: config.userFixedBdt,
+    minBdt: config.userMinBdt,
+    maxBdt: config.userMaxBdt,
+    requiredScrims: Math.max(0, config.userQualifyingScrims),
+    minEntryFeeBdt: Math.max(0, config.userMinEntryFeeBdt),
+    requiredSpendBdt: Math.max(0, config.userMinTotalSpendBdt),
+    rewardRecipient: "referrer" as const,
+  }
+}
+
+/**
+ * Instantly unlocks and credits a referral when admin configured 0 required scrims and 0 required spend.
+ * Fully atomic and idempotent via `SELECT ... FOR UPDATE`.
+ */
+export async function creditInstantZeroThresholdReferral(
+  referralId: string
+): Promise<{ credited: boolean; rewardAmountBdt?: number }> {
+  try {
+    const config = await getReferralSettings()
+    if (!config.masterReferralsEnabled) return { credited: false }
+
+    let payoutResult: {
+      recipientUserId: string
+      amount: number
+      type: ReferralTierType
+      code: string
+    } | null = null
+
+    await db.transaction(async (tx) => {
+      const refRes = await tx.execute(
+        sql`SELECT "id", "referrerUserId", "referredUserId", "referralCode", "referralType", "requiredScrimsCount", "requiredSpendBdt", "status"
+            FROM "referrals"
+            WHERE "id" = ${referralId}
+            LIMIT 1
+            FOR UPDATE`
+      )
+      const refRow = (refRes.rows?.[0] ?? null) as
+        | {
+            id: string
+            referrerUserId: string
+            referredUserId: string
+            referralCode: string
+            referralType: string
+            requiredScrimsCount: number
+            requiredSpendBdt: number
+            status: string
+          }
+        | null
+
+      if (!refRow) return
+      if (refRow.status === "rewarded") return
+      if (refRow.referrerUserId === refRow.referredUserId) return
+
+      const reqCount = Number(refRow.requiredScrimsCount ?? 0)
+      const reqSpend = Number(refRow.requiredSpendBdt ?? 0)
+      if (reqCount > 0 || reqSpend > 0) return
+
+      const tier: ReferralTierType =
+        refRow.referralType === "creator"
+          ? "creator"
+          : refRow.referralType === "partnership"
+            ? "partnership"
+            : "user"
+      const tierCfg = getTierConfig(config, tier)
+      if (!tierCfg.enabled) return
+
+      const recipientUserId =
+        tier === "creator" ? refRow.referredUserId : refRow.referrerUserId
+
+      await tx.execute(sql`SELECT "id" FROM "user" WHERE "id" = ${recipientUserId} FOR UPDATE`)
+      const recipientRows = await tx
+        .select({ id: user.id, balance: user.balance, banned: user.banned, isTrashed: user.isTrashed })
+        .from(user)
+        .where(eq(user.id, recipientUserId))
+        .limit(1)
+
+      if (!recipientRows[0] || recipientRows[0].banned || recipientRows[0].isTrashed) return
+
+      const rewardBdt = computeRewardAmount(
+        tierCfg.rewardMode,
+        tierCfg.fixedBdt,
+        tierCfg.minBdt,
+        tierCfg.maxBdt
+      )
+
+      const now = new Date()
+      let walletTxId: string | null = null
+
+      if (rewardBdt > 0) {
+        const balanceBefore = Number(recipientRows[0].balance ?? 0)
+        const balanceAfter = balanceBefore + rewardBdt
+        walletTxId = randomUUID()
+
+        await tx
+          .update(user)
+          .set({ balance: balanceAfter, updatedAt: now })
+          .where(eq(user.id, recipientUserId))
+
+        await tx.insert(walletTransactions).values({
+          id: walletTxId,
+          userId: recipientUserId,
+          type: tier === "creator" ? "creator_referral_bonus" : "referral_reward",
+          amountBdt: rewardBdt,
+          balanceBefore,
+          balanceAfter,
+          description:
+            tier === "creator"
+              ? `Creator Code Instant Welcome Bonus (${refRow.referralCode})`
+              : tier === "partnership"
+                ? `Partnership Referral Instant Reward (${refRow.referralCode})`
+                : `User Referral Instant Reward (${refRow.referralCode})`,
+          referenceId: refRow.id,
+          status: "completed",
+        })
+      }
+
+      await tx
+        .update(referrals)
+        .set({
+          rewardRecipient: tierCfg.rewardRecipient,
+          status: "rewarded",
+          rewardAmountBdt: rewardBdt,
+          rewardModeUsed: tierCfg.rewardMode,
+          rewardedAt: now,
+          walletTxId,
+          updatedAt: now,
+        })
+        .where(eq(referrals.id, refRow.id))
+
+      payoutResult = {
+        recipientUserId,
+        amount: rewardBdt,
+        type: tier,
+        code: refRow.referralCode,
+      }
+    })
+
+    const credited = payoutResult as {
+      recipientUserId: string
+      amount: number
+      type: ReferralTierType
+      code: string
+    } | null
+
+    if (credited && credited.amount > 0) {
+      if (credited.type === "creator") {
+        await notifyUser(
+          credited.recipientUserId,
+          "wallet",
+          `Instant Creator Welcome Bonus: +৳${credited.amount}`,
+          `You unlocked an instant ৳${credited.amount} welcome bonus for joining with creator code ${credited.code}! Credited to your wallet.`,
+          "/dashboard/wallet"
+        )
+      } else {
+        await notifyUser(
+          credited.recipientUserId,
+          "wallet",
+          `Instant Referral Reward Earned: +৳${credited.amount}`,
+          `A player registered with your code (${credited.code}). ৳${credited.amount} has been instantly credited to your wallet balance.`,
+          "/dashboard/referrals"
+        )
+      }
+      return { credited: true, rewardAmountBdt: credited.amount }
+    }
+
+    return { credited: Boolean(credited), rewardAmountBdt: credited?.amount ?? 0 }
+  } catch (err) {
+    console.warn("[Referrals] creditInstantZeroThresholdReferral error:", err)
+    return { credited: false }
+  }
+}
+
 /**
  * Attributes a referral during brand-new user creation.
  * - If a valid code is supplied during sign-up, attributes immediately & locks `referralLockedAt` permanently.
@@ -594,7 +1024,7 @@ export async function creditCreatorSignupPayout(
 export async function attributeReferralOnSignup(params: {
   newUserId: string
   rawCode?: string | null
-}): Promise<{ attributed: boolean; referralType?: "creator" | "user"; code?: string }> {
+}): Promise<{ attributed: boolean; referralType?: ReferralTierType; code?: string }> {
   const { newUserId, rawCode } = params
   const normalized = normalizeReferralCode(rawCode)
 
@@ -605,13 +1035,22 @@ export async function attributeReferralOnSignup(params: {
 
   try {
     const config = await getReferralSettings()
+    if (!config.masterReferralsEnabled) {
+      return { attributed: false }
+    }
+
     const validation = await validateReferralCode(normalized, newUserId)
     if (!validation.valid || validation.referrerUserId === newUserId) {
       return { attributed: false }
     }
 
+    const tierCfg = getTierConfig(config, validation.type)
+    if (!tierCfg.enabled) {
+      return { attributed: false }
+    }
+
     let attributed = false
-    let referralType: "creator" | "user" | undefined
+    let referralType: ReferralTierType | undefined
     let appliedCode: string | undefined
     let createdReferralId: string | null = null
 
@@ -647,14 +1086,6 @@ export async function attributeReferralOnSignup(params: {
       }
 
       const now = new Date()
-      const requiredScrimsCount =
-        validation.type === "creator"
-          ? Math.max(1, config.creatorQualifyingScrims)
-          : Math.max(1, config.userQualifyingScrims)
-      const requiredSpendBdt =
-        validation.type === "creator" ? 0 : Math.max(0, config.userMinTotalSpendBdt)
-      const rewardRecipient = validation.type === "creator" ? "referred_user" : "referrer"
-
       const refId = randomUUID()
       await tx.insert(referrals).values({
         id: refId,
@@ -664,10 +1095,10 @@ export async function attributeReferralOnSignup(params: {
         referralType: validation.type,
         creatorApplicationId: validation.creatorApplicationId,
         qualifyingScrimsCount: 0,
-        requiredScrimsCount,
+        requiredScrimsCount: tierCfg.requiredScrims,
         qualifyingSpendBdt: 0,
-        requiredSpendBdt,
-        rewardRecipient,
+        requiredSpendBdt: tierCfg.requiredSpendBdt,
+        rewardRecipient: tierCfg.rewardRecipient,
         status: "pending",
         rewardAmountBdt: 0,
       })
@@ -689,8 +1120,13 @@ export async function attributeReferralOnSignup(params: {
       createdReferralId = refId
     })
 
-    if (attributed && referralType === "creator" && createdReferralId) {
-      await creditCreatorSignupPayout(createdReferralId)
+    if (attributed && createdReferralId) {
+      if (referralType === "creator") {
+        await creditCreatorSignupPayout(createdReferralId)
+      }
+      if (tierCfg.requiredScrims === 0 && tierCfg.requiredSpendBdt === 0) {
+        await creditInstantZeroThresholdReferral(createdReferralId)
+      }
     }
 
     return { attributed, referralType, code: appliedCode }
@@ -714,8 +1150,9 @@ export async function redeemReferralCodeWithinWindow(params: {
   | {
       ok: true
       code: string
-      referralType: "creator" | "user"
+      referralType: ReferralTierType
       referrerName: string
+      instantUnlocked?: boolean
     }
   | {
       ok: false
@@ -724,17 +1161,26 @@ export async function redeemReferralCodeWithinWindow(params: {
 > {
   const { userId, rawCode } = params
   const normalized = normalizeReferralCode(rawCode)
-  if (!normalized || normalized.length < 4) {
-    return { ok: false, error: "Please enter a valid referral code (at least 4 characters)." }
+  if (!normalized || normalized.length < 3) {
+    return { ok: false, error: "Please enter a valid referral code (at least 3 characters)." }
   }
 
   const config = await getReferralSettings()
+  if (!config.masterReferralsEnabled) {
+    return { ok: false, error: "The referral system is currently paused by the administrator." }
+  }
+
   const validation = await validateReferralCode(normalized, userId)
   if (!validation.valid) {
     return { ok: false, error: validation.reason }
   }
   if (validation.referrerUserId === userId) {
     return { ok: false, error: "You cannot redeem your own referral code." }
+  }
+
+  const tierCfg = getTierConfig(config, validation.type)
+  if (!tierCfg.enabled) {
+    return { ok: false, error: "This referral program is currently paused." }
   }
 
   let createdReferralId: string | null = null
@@ -791,14 +1237,6 @@ export async function redeemReferralCodeWithinWindow(params: {
     }
 
     const now = new Date()
-    const requiredScrimsCount =
-      validation.type === "creator"
-        ? Math.max(1, config.creatorQualifyingScrims)
-        : Math.max(1, config.userQualifyingScrims)
-    const requiredSpendBdt =
-      validation.type === "creator" ? 0 : Math.max(0, config.userMinTotalSpendBdt)
-    const rewardRecipient = validation.type === "creator" ? "referred_user" : "referrer"
-
     const refId = randomUUID()
     await tx.insert(referrals).values({
       id: refId,
@@ -808,10 +1246,10 @@ export async function redeemReferralCodeWithinWindow(params: {
       referralType: validation.type,
       creatorApplicationId: validation.creatorApplicationId,
       qualifyingScrimsCount: 0,
-      requiredScrimsCount,
+      requiredScrimsCount: tierCfg.requiredScrims,
       qualifyingSpendBdt: 0,
-      requiredSpendBdt,
-      rewardRecipient,
+      requiredSpendBdt: tierCfg.requiredSpendBdt,
+      rewardRecipient: tierCfg.rewardRecipient,
       status: "pending",
       rewardAmountBdt: 0,
     })
@@ -834,8 +1272,15 @@ export async function redeemReferralCodeWithinWindow(params: {
     return { ok: false, error: txError }
   }
 
-  if (validation.type === "creator" && createdReferralId) {
-    await creditCreatorSignupPayout(createdReferralId)
+  let instantUnlocked = false
+  if (createdReferralId) {
+    if (validation.type === "creator") {
+      await creditCreatorSignupPayout(createdReferralId)
+    }
+    if (tierCfg.requiredScrims === 0 && tierCfg.requiredSpendBdt === 0) {
+      const instantRes = await creditInstantZeroThresholdReferral(createdReferralId)
+      instantUnlocked = instantRes.credited
+    }
   }
 
   return {
@@ -843,35 +1288,21 @@ export async function redeemReferralCodeWithinWindow(params: {
     code: validation.code,
     referralType: validation.type,
     referrerName: validation.referrerName,
+    instantUnlocked,
   }
-}
-
-function computeRewardAmount(
-  mode: ReferralRewardMode,
-  fixedBdt: number,
-  minBdt: number,
-  maxBdt: number
-): number {
-  if (mode === "random") {
-    const low = Math.max(1, Math.min(minBdt, maxBdt))
-    const high = Math.max(low, maxBdt)
-    if (low === high) return low
-    return randomInt(low, high + 1)
-  }
-  return Math.max(1, fixedBdt)
 }
 
 /**
  * Evaluates and atomically credits a referral reward when a referred player completes a
- * confirmed PAID scrim booking (`amountBdt > 0`).
+ * confirmed scrim booking (`amountBdt >= minFee`). Supports 0-scrim / 0-BDT thresholds when
+ * explicitly configured by the Admin.
  *
  * - For CONTENT CREATOR codes (`referralType === "creator"`):
  *   The REFERRED USER receives the referral bonus directly in their player wallet once
- *   qualifying paid scrims are completed. (The creator earns per-signup payouts into their
- *   separate Creator Wallet upon signup/redemption.)
- * - For NORMAL USER codes (`referralType === "user"`):
+ *   qualifying scrims are completed.
+ * - For PARTNERSHIP & NORMAL USER codes (`referralType === "partnership" | "user"`):
  *   The REFERRER receives the referral reward once the referred player meets BOTH the
- *   required paid scrims count AND minimum total spend (if configured).
+ *   required scrims count AND minimum total spend (if configured).
  * - Idempotent per `bookingId` via unique constraint on `referral_qualifying_bookings`.
  * - Locked via `SELECT ... FOR UPDATE` to eliminate duplicate payouts.
  */
@@ -883,18 +1314,20 @@ export async function evaluateReferralRewardForPaidBooking(params: {
 }): Promise<{ credited: boolean; rewardAmountBdt?: number; recipientUserId?: string }> {
   const { userId, bookingId, scrimId, amountBdt } = params
 
-  // Free/giveaway scrims (0 BDT) NEVER qualify for referral rewards
-  if (!Number.isFinite(amountBdt) || amountBdt <= 0) {
+  if (!Number.isFinite(amountBdt) || amountBdt < 0) {
     return { credited: false }
   }
 
   try {
     const config = await getReferralSettings()
+    if (!config.masterReferralsEnabled) {
+      return { credited: false }
+    }
 
     let payoutResult: {
       recipientUserId: string
       amount: number
-      type: "creator" | "user"
+      type: ReferralTierType
       code: string
     } | null = null
 
@@ -926,14 +1359,21 @@ export async function evaluateReferralRewardForPaidBooking(params: {
       if (refRow.status === "rewarded") return
       if (refRow.referrerUserId === userId) return // Double guard against self-referral
 
-      const isCreator = refRow.referralType === "creator"
-      if (isCreator && !config.creatorEnabled) return
-      if (!isCreator && !config.userEnabled) return
+      const tier: ReferralTierType =
+        refRow.referralType === "creator"
+          ? "creator"
+          : refRow.referralType === "partnership"
+            ? "partnership"
+            : "user"
 
-      const minFee = isCreator ? config.creatorMinEntryFeeBdt : config.userMinEntryFeeBdt
+      const tierCfg = getTierConfig(config, tier)
+      if (!tierCfg.enabled) return
+
+      const minFee = tierCfg.minEntryFeeBdt
+      // Enforce configured minEntryFeeBdt (when > 0, free 0-BDT scrims are excluded; when explicitly set to 0, 0-BDT scrims qualify)
       if (amountBdt < minFee) return
 
-      // Creator code reward goes to the REFERRED USER; normal user code reward goes to the REFERRER
+      const isCreator = tier === "creator"
       const recipientUserId = isCreator ? refRow.referredUserId : refRow.referrerUserId
 
       // Ensure recipient account is active
@@ -946,7 +1386,7 @@ export async function evaluateReferralRewardForPaidBooking(params: {
         return
       }
 
-      // Idempotency guard: each paid booking can only be counted once
+      // Idempotency guard: each booking can only be counted once
       const insertedQual = await tx
         .insert(referralQualifyingBookings)
         .values({
@@ -963,14 +1403,20 @@ export async function evaluateReferralRewardForPaidBooking(params: {
         return
       }
 
-      const nextCount = Number(refRow.qualifyingScrimsCount || 0) + 1
-      const nextSpend = Number(refRow.qualifyingSpendBdt || 0) + Math.round(amountBdt)
-      const requiredCount = isCreator
-        ? Math.max(1, Number(refRow.requiredScrimsCount || config.creatorQualifyingScrims || 1))
-        : Math.max(1, Number(refRow.requiredScrimsCount || config.userQualifyingScrims || 1))
-      const requiredSpend = isCreator
-        ? 0
-        : Math.max(0, Number(refRow.requiredSpendBdt || config.userMinTotalSpendBdt || 0))
+      const nextCount = Number(refRow.qualifyingScrimsCount ?? 0) + 1
+      const nextSpend = Number(refRow.qualifyingSpendBdt ?? 0) + Math.round(amountBdt)
+      const requiredCount =
+        refRow.requiredScrimsCount !== null &&
+        refRow.requiredScrimsCount !== undefined &&
+        Number.isFinite(Number(refRow.requiredScrimsCount))
+          ? Math.max(0, Number(refRow.requiredScrimsCount))
+          : tierCfg.requiredScrims
+      const requiredSpend =
+        refRow.requiredSpendBdt !== null &&
+        refRow.requiredSpendBdt !== undefined &&
+        Number.isFinite(Number(refRow.requiredSpendBdt))
+          ? Math.max(0, Number(refRow.requiredSpendBdt))
+          : tierCfg.requiredSpendBdt
 
       if (nextCount < requiredCount || nextSpend < requiredSpend) {
         await tx
@@ -985,72 +1431,72 @@ export async function evaluateReferralRewardForPaidBooking(params: {
       }
 
       // Threshold reached -> compute reward & atomically credit recipient's player wallet
-      const modeUsed = isCreator ? config.creatorRewardMode : config.userRewardMode
-      const rewardBdt = isCreator
-        ? computeRewardAmount(
-            config.creatorRewardMode,
-            config.creatorFixedBdt,
-            config.creatorMinBdt,
-            config.creatorMaxBdt
-          )
-        : computeRewardAmount(
-            config.userRewardMode,
-            config.userFixedBdt,
-            config.userMinBdt,
-            config.userMaxBdt
-          )
+      const modeUsed = tierCfg.rewardMode
+      const rewardBdt = computeRewardAmount(
+        tierCfg.rewardMode,
+        tierCfg.fixedBdt,
+        tierCfg.minBdt,
+        tierCfg.maxBdt
+      )
 
-      await tx.execute(sql`SELECT "id" FROM "user" WHERE "id" = ${recipientUserId} FOR UPDATE`)
-      const freshBalRows = await tx
-        .select({ balance: user.balance })
-        .from(user)
-        .where(eq(user.id, recipientUserId))
-        .limit(1)
-      const balanceBefore = Number(freshBalRows[0]?.balance ?? 0)
-      const balanceAfter = balanceBefore + rewardBdt
-      const walletTxId = randomUUID()
+      const now = new Date()
+      let walletTxId: string | null = null
 
-      await tx
-        .update(user)
-        .set({
-          balance: balanceAfter,
-          updatedAt: new Date(),
+      if (rewardBdt > 0) {
+        await tx.execute(sql`SELECT "id" FROM "user" WHERE "id" = ${recipientUserId} FOR UPDATE`)
+        const freshBalRows = await tx
+          .select({ balance: user.balance })
+          .from(user)
+          .where(eq(user.id, recipientUserId))
+          .limit(1)
+        const balanceBefore = Number(freshBalRows[0]?.balance ?? 0)
+        const balanceAfter = balanceBefore + rewardBdt
+        walletTxId = randomUUID()
+
+        await tx
+          .update(user)
+          .set({
+            balance: balanceAfter,
+            updatedAt: now,
+          })
+          .where(eq(user.id, recipientUserId))
+
+        await tx.insert(walletTransactions).values({
+          id: walletTxId,
+          userId: recipientUserId,
+          type: isCreator ? "creator_referral_bonus" : "referral_reward",
+          amountBdt: rewardBdt,
+          balanceBefore,
+          balanceAfter,
+          description: isCreator
+            ? `Creator Code Welcome Bonus (${refRow.referralCode}) — Qualifying scrim completed`
+            : tier === "partnership"
+              ? `Partnership Referral Reward (Code ${refRow.referralCode}) — ${requiredCount} qualifying scrim${requiredCount === 1 ? "" : "s"} completed`
+              : `User Referral Reward (Code ${refRow.referralCode}) — ${requiredCount} qualifying scrim${requiredCount === 1 ? "" : "s"} completed`,
+          referenceId: refRow.id,
+          status: "completed",
         })
-        .where(eq(user.id, recipientUserId))
-
-      await tx.insert(walletTransactions).values({
-        id: walletTxId,
-        userId: recipientUserId,
-        type: isCreator ? "creator_referral_bonus" : "referral_reward",
-        amountBdt: rewardBdt,
-        balanceBefore,
-        balanceAfter,
-        description: isCreator
-          ? `Creator Code Welcome Bonus (${refRow.referralCode}) — Qualifying paid scrim completed`
-          : `User Referral Reward (Code ${refRow.referralCode}) — ${requiredCount} qualifying paid scrim${requiredCount > 1 ? "s" : ""} completed`,
-        referenceId: refRow.id,
-        status: "completed",
-      })
+      }
 
       await tx
         .update(referrals)
         .set({
           qualifyingScrimsCount: nextCount,
           qualifyingSpendBdt: nextSpend,
-          rewardRecipient: isCreator ? "referred_user" : "referrer",
+          rewardRecipient: tierCfg.rewardRecipient,
           status: "rewarded",
           rewardAmountBdt: rewardBdt,
           rewardModeUsed: modeUsed,
-          rewardedAt: new Date(),
+          rewardedAt: now,
           walletTxId,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(eq(referrals.id, refRow.id))
 
       payoutResult = {
         recipientUserId,
         amount: rewardBdt,
-        type: isCreator ? "creator" : "user",
+        type: tier,
         code: refRow.referralCode,
       }
     })
@@ -1058,7 +1504,7 @@ export async function evaluateReferralRewardForPaidBooking(params: {
     const credited = payoutResult as {
       recipientUserId: string
       amount: number
-      type: "creator" | "user"
+      type: ReferralTierType
       code: string
     } | null
 
@@ -1068,7 +1514,7 @@ export async function evaluateReferralRewardForPaidBooking(params: {
           credited.recipientUserId,
           "wallet",
           `Creator Referral Bonus Unlocked: +৳${credited.amount}`,
-          `You unlocked a ৳${credited.amount} welcome bonus for joining with creator code ${credited.code} and completing your qualifying paid scrim! Credited to your wallet.`,
+          `You unlocked a ৳${credited.amount} welcome bonus for joining with creator code ${credited.code} and completing your qualifying scrim! Credited to your wallet.`,
           "/dashboard/wallet"
         )
       } else {
@@ -1076,7 +1522,7 @@ export async function evaluateReferralRewardForPaidBooking(params: {
           credited.recipientUserId,
           "wallet",
           `Referral Reward Earned: +৳${credited.amount}`,
-          `A player registered with your code (${credited.code}) completed their qualifying paid scrims. ৳${credited.amount} has been credited to your wallet balance.`,
+          `A player registered with your code (${credited.code}) completed their qualifying scrims. ৳${credited.amount} has been credited to your wallet balance.`,
           "/dashboard/referrals"
         )
       }

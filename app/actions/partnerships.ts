@@ -2,12 +2,18 @@
 
 import { randomUUID } from "crypto"
 import { revalidatePath } from "next/cache"
-import { asc, eq } from "drizzle-orm"
+import { asc, desc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
-import { db } from "@/lib/db"
-import { partnershipItems } from "@/lib/db/schema"
-import { requireAdmin, logActivity } from "@/lib/session"
+import { db, ensurePartnershipApplicationsTable } from "@/lib/db"
+import { partnershipApplications, partnershipItems, user } from "@/lib/db/schema"
+import { requireAdmin, requireUser, logActivity } from "@/lib/session"
+import { notifyUser } from "@/lib/notify"
 import { isSafeHttpOrRelativeUrl } from "@/lib/url-safety"
+import {
+  generateUniquePartnershipReferralCode,
+  isReferralCodeTaken,
+  normalizeReferralCode,
+} from "@/lib/referrals"
 import {
   savePartnershipMarqueeSettings,
   type PartnershipMarqueeSettings,
@@ -48,11 +54,50 @@ const marqueeSettingsSchema = z.object({
   showBadges: z.boolean(),
 })
 
+const partnershipApplicationSchema = z.object({
+  brandName: z.string().trim().min(2, "Brand or partner name is required").max(80),
+  logoUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .or(z.literal(""))
+    .refine((v) => !v || isSafeHttpOrRelativeUrl(v, { allowImageDataUri: true }), {
+      message: "Logo URL must be a valid https:// or relative image path.",
+    }),
+  headline: z.string().trim().min(3, "Headline / ad copy is required").max(160),
+  tagline: z.string().trim().max(120).optional().or(z.literal("")),
+  targetUrl: z
+    .string()
+    .trim()
+    .min(6, "Please provide a valid destination URL")
+    .max(500)
+    .refine((v) => isSafeHttpOrRelativeUrl(v) && /^https?:\/\//i.test(v), {
+      message: "Target URL must start with https:// or http://",
+    }),
+  contactWhatsapp: z.string().trim().min(6, "Valid WhatsApp contact number is required").max(40),
+  contactEmail: z.string().trim().email("Please enter a valid contact email address").max(120),
+  adTier: z.enum(["marquee_partner", "paid_ad", "sponsored_event"]).default("marquee_partner"),
+  requestedReferralCode: z.string().trim().max(24).optional().or(z.literal("")),
+  notes: z.string().trim().max(1200).optional().or(z.literal("")),
+})
+
+const reviewPartnershipApplicationSchema = z.object({
+  applicationId: z.string().min(1),
+  decision: z.enum(["approve", "reject"]),
+  customCode: z.string().trim().max(24).optional().or(z.literal("")),
+  publishToMarquee: z.boolean().optional(),
+  adminNote: z.string().trim().max(500).optional().or(z.literal("")),
+})
+
 function revalidatePartnershipPaths() {
   revalidatePath("/")
   revalidatePath("/partnerships")
   revalidatePath("/scrims")
+  revalidatePath("/dashboard")
+  revalidatePath("/dashboard/partnerships")
   revalidatePath("/admin/partnerships")
+  revalidatePath("/admin/referrals")
 }
 
 export async function updatePartnershipMarqueeSettingsAction(
@@ -204,6 +249,304 @@ export async function deletePartnershipItemAction(id: string) {
   const admin = await requireAdmin()
   await db.delete(partnershipItems).where(eq(partnershipItems.id, id))
   await logActivity(admin.id, admin.role, "partnerships.delete", id)
+  revalidatePartnershipPaths()
+  return { ok: true as const }
+}
+
+/**
+ * Authenticated user submits a Brand Partnership / Paid Ad / Sponsorship application from Dashboard.
+ */
+export async function submitPartnershipApplicationAction(input: {
+  brandName: string
+  logoUrl?: string
+  headline: string
+  tagline?: string
+  targetUrl: string
+  contactWhatsapp: string
+  contactEmail: string
+  adTier?: "marquee_partner" | "paid_ad" | "sponsored_event"
+  requestedReferralCode?: string
+  notes?: string
+}) {
+  const sessionUser = await requireUser()
+  await ensurePartnershipApplicationsTable()
+
+  const parsed = partnershipApplicationSchema.safeParse(input)
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Invalid partnership application data.",
+    }
+  }
+
+  const rawRequested = (parsed.data.requestedReferralCode || "").trim()
+  const normalizedRequested = rawRequested ? normalizeReferralCode(rawRequested) : ""
+  if (rawRequested) {
+    if (normalizedRequested.length < 3 || normalizedRequested.length > 24) {
+      return {
+        ok: false as const,
+        error: "Preferred referral code must be 3–24 characters using letters, numbers, hyphens (-), or underscores (_).",
+      }
+    }
+    if (await isReferralCodeTaken(normalizedRequested)) {
+      return {
+        ok: false as const,
+        error: `Referral code "${normalizedRequested}" is already taken. Please choose another code.`,
+      }
+    }
+  }
+
+  const existingPending = await db
+    .select({ id: partnershipApplications.id, status: partnershipApplications.status })
+    .from(partnershipApplications)
+    .where(eq(partnershipApplications.userId, sessionUser.id))
+    .orderBy(desc(partnershipApplications.createdAt))
+    .limit(1)
+
+  if (existingPending[0]?.status === "pending") {
+    return {
+      ok: false as const,
+      error: "You already have a partnership application pending review. We will notify you once processed.",
+    }
+  }
+
+  const id = randomUUID()
+  await db.insert(partnershipApplications).values({
+    id,
+    userId: sessionUser.id,
+    brandName: parsed.data.brandName,
+    logoUrl: parsed.data.logoUrl || null,
+    headline: parsed.data.headline,
+    tagline: parsed.data.tagline || null,
+    targetUrl: parsed.data.targetUrl,
+    contactWhatsapp: parsed.data.contactWhatsapp,
+    contactEmail: parsed.data.contactEmail,
+    adTier: parsed.data.adTier,
+    requestedReferralCode: normalizedRequested || null,
+    notes: parsed.data.notes || null,
+    status: "pending",
+    referralCode: null,
+    marqueeItemId: null,
+  })
+
+  await logActivity(sessionUser.id, sessionUser.role, "partnership_application.submit", id, {
+    brandName: parsed.data.brandName,
+    adTier: parsed.data.adTier,
+    requestedReferralCode: normalizedRequested || null,
+  })
+
+  revalidatePartnershipPaths()
+  return { ok: true as const, id }
+}
+
+export async function getUserPartnershipApplications(userId: string) {
+  await ensurePartnershipApplicationsTable()
+  return db
+    .select()
+    .from(partnershipApplications)
+    .where(eq(partnershipApplications.userId, userId))
+    .orderBy(desc(partnershipApplications.createdAt))
+    .limit(20)
+}
+
+export async function getAllPartnershipApplications() {
+  await requireAdmin()
+  await ensurePartnershipApplicationsTable()
+
+  const rows = await db
+    .select()
+    .from(partnershipApplications)
+    .orderBy(desc(partnershipApplications.createdAt))
+    .limit(200)
+
+  const userIds = [...new Set(rows.map((r) => r.userId))]
+  const userRows =
+    userIds.length > 0
+      ? await db
+          .select({ id: user.id, name: user.name, email: user.email })
+          .from(user)
+          .where(inArray(user.id, userIds))
+      : []
+  const userMap = new Map(userRows.map((u) => [u.id, u]))
+
+  return rows.map((app) => ({
+    ...app,
+    applicantName: userMap.get(app.userId)?.name ?? "Unknown User",
+    applicantEmail: userMap.get(app.userId)?.email ?? "",
+  }))
+}
+
+/**
+ * Admin review for incoming Partnership Applications:
+ * - Approving auto-generates (or assigns exact) unique Partnership Referral Code and optionally
+ *   publishes the brand directly into the live Infinite Marquee (`partnership_items`).
+ * - Rejecting updates status + admin note and notifies the applicant.
+ */
+export async function reviewPartnershipApplicationAction(input: {
+  applicationId: string
+  decision: "approve" | "reject"
+  customCode?: string
+  publishToMarquee?: boolean
+  adminNote?: string
+}) {
+  const admin = await requireAdmin()
+  await ensurePartnershipApplicationsTable()
+
+  const parsed = reviewPartnershipApplicationSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid review request." }
+  }
+
+  const rows = await db
+    .select()
+    .from(partnershipApplications)
+    .where(eq(partnershipApplications.id, parsed.data.applicationId))
+    .limit(1)
+  const app = rows[0]
+  if (!app) {
+    return { ok: false as const, error: "Partnership application not found." }
+  }
+
+  const now = new Date()
+
+  if (parsed.data.decision === "approve") {
+    const rawCustom = (parsed.data.customCode || "").trim()
+    const adminCustomCode = rawCustom ? normalizeReferralCode(rawCustom) : ""
+    const applicantRequested = normalizeReferralCode(app.requestedReferralCode)
+
+    let finalCode: string
+    if (rawCustom) {
+      if (adminCustomCode.length < 3 || adminCustomCode.length > 24) {
+        return {
+          ok: false as const,
+          error: "Referral code must be 3–24 characters using letters, numbers, hyphens (-), or underscores (_).",
+        }
+      }
+      if (await isReferralCodeTaken(adminCustomCode, app.id)) {
+        return {
+          ok: false as const,
+          error: `Referral code "${adminCustomCode}" is already assigned. Choose another code.`,
+        }
+      }
+      finalCode = adminCustomCode
+    } else if (app.referralCode) {
+      finalCode = app.referralCode
+    } else if (
+      applicantRequested.length >= 3 &&
+      !(await isReferralCodeTaken(applicantRequested, app.id))
+    ) {
+      finalCode = applicantRequested
+    } else {
+      finalCode = await generateUniquePartnershipReferralCode(app.brandName)
+    }
+
+    let marqueeItemId = app.marqueeItemId
+    const shouldPublish = parsed.data.publishToMarquee !== false
+
+    if (shouldPublish) {
+      const badgeLabel =
+        app.adTier === "paid_ad"
+          ? "FEATURED AD"
+          : app.adTier === "sponsored_event"
+            ? "EVENT SPONSOR"
+            : "OFFICIAL PARTNER"
+
+      if (marqueeItemId) {
+        await db
+          .update(partnershipItems)
+          .set({
+            partnerName: app.brandName,
+            headline: app.headline,
+            tagline: app.tagline,
+            logoUrl: app.logoUrl,
+            linkUrl: app.targetUrl,
+            badgeText: badgeLabel,
+            isActive: true,
+            updatedAt: now,
+          })
+          .where(eq(partnershipItems.id, marqueeItemId))
+      } else {
+        const existingItems = await db
+          .select({ sortOrder: partnershipItems.sortOrder })
+          .from(partnershipItems)
+          .orderBy(asc(partnershipItems.sortOrder))
+        const nextOrder =
+          existingItems.length > 0
+            ? Math.max(...existingItems.map((e) => Number(e.sortOrder || 0))) + 1
+            : 0
+        marqueeItemId = randomUUID()
+        await db.insert(partnershipItems).values({
+          id: marqueeItemId,
+          partnerName: app.brandName,
+          headline: app.headline,
+          tagline: app.tagline,
+          badgeText: badgeLabel,
+          logoUrl: app.logoUrl,
+          linkUrl: app.targetUrl,
+          isActive: true,
+          sortOrder: nextOrder,
+        })
+      }
+    }
+
+    await db
+      .update(partnershipApplications)
+      .set({
+        status: "approved",
+        referralCode: finalCode,
+        marqueeItemId,
+        adminNote: parsed.data.adminNote || null,
+        reviewedBy: admin.id,
+        reviewedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(partnershipApplications.id, app.id))
+
+    await notifyUser(
+      app.userId,
+      "announcement",
+      "Partnership Application Approved!",
+      `Your brand "${app.brandName}" has been approved as a RushX Organization Partner! Your exclusive Partnership Referral Code is ${finalCode}.${shouldPublish ? " Your brand has also been published to the live Partner Showcase." : ""}`,
+      "/dashboard/partnerships"
+    )
+
+    await logActivity(admin.id, admin.role, "partnership_application.approve", app.id, {
+      brandName: app.brandName,
+      referralCode: finalCode,
+      publishedToMarquee: shouldPublish,
+    })
+
+    revalidatePartnershipPaths()
+    return { ok: true as const, referralCode: finalCode, marqueeItemId }
+  }
+
+  await db
+    .update(partnershipApplications)
+    .set({
+      status: "rejected",
+      referralCode: null,
+      adminNote: parsed.data.adminNote || null,
+      reviewedBy: admin.id,
+      reviewedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(partnershipApplications.id, app.id))
+
+  await notifyUser(
+    app.userId,
+    "announcement",
+    "Partnership Application Update",
+    parsed.data.adminNote
+      ? `Your partnership application for "${app.brandName}" was not approved. Admin note: ${parsed.data.adminNote}`
+      : `Your partnership application for "${app.brandName}" was not approved at this time. You may update your details and reapply.`,
+    "/dashboard/partnerships"
+  )
+
+  await logActivity(admin.id, admin.role, "partnership_application.reject", app.id, {
+    brandName: app.brandName,
+    adminNote: parsed.data.adminNote || null,
+  })
+
   revalidatePartnershipPaths()
   return { ok: true as const }
 }

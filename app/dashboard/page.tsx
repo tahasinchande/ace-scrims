@@ -5,7 +5,15 @@ import { requireUser } from "@/lib/session"
 import { db } from "@/lib/db"
 import { user as userTable } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
-import { getUserBookings, splitBookings, getUserNotifications, getChampionRushWhatsappUrl, getChampionRush3pmWhatsappUrl, getMainWhatsappUrl } from "@/lib/queries/dashboard"
+import {
+  getUserBookings,
+  splitBookings,
+  getUserNotifications,
+  getChampionRushWhatsappUrl,
+  getChampionRush3pmWhatsappUrl,
+  getChampionRushRoomWhatsappLinks,
+  getMainWhatsappUrl,
+} from "@/lib/queries/dashboard"
 import { getUserPendingImageRequests } from "@/app/actions/image-requests"
 import { getUserReferralRedemptionStatus } from "@/app/actions/referrals"
 import { BookingCard } from "@/components/dashboard/booking-card"
@@ -14,16 +22,27 @@ import { ReferralRedeemCard } from "@/components/dashboard/referral-redeem-card"
 import { Reveal } from "@/components/site/reveal"
 import { Button } from "@/components/ui/button"
 import { bdt, timeAgo } from "@/lib/format"
-import { Swords, Trophy, CalendarCheck, Bell, Wallet, Plus, ArrowRight, UserCog } from "lucide-react"
+import { Swords, Trophy, CalendarCheck, Bell, Wallet, Plus, ArrowRight, UserCog, Handshake } from "lucide-react"
 
 export default async function DashboardPage() {
   const user = await requireUser()
-  const [userRow, allBookings, recentNotifications, championRushWhatsappUrl, championRush3pmWhatsappUrl, mainWhatsappUrl, pendingImageRequests, referralRedemption] = await Promise.all([
+  const [
+    userRow,
+    allBookings,
+    recentNotifications,
+    championRushWhatsappUrl,
+    championRush3pmWhatsappUrl,
+    championRushRoomWhatsappLinks,
+    mainWhatsappUrl,
+    pendingImageRequests,
+    referralRedemption,
+  ] = await Promise.all([
     db.select({ balance: userTable.balance }).from(userTable).where(eq(userTable.id, user.id)).limit(1),
     getUserBookings(user.id),
     getUserNotifications(user.id, 5),
     getChampionRushWhatsappUrl(),
     getChampionRush3pmWhatsappUrl(),
+    getChampionRushRoomWhatsappLinks(),
     getMainWhatsappUrl(),
     getUserPendingImageRequests(user.id),
     getUserReferralRedemptionStatus(user.id),
@@ -69,6 +88,7 @@ export default async function DashboardPage() {
         referredByCode={referralRedemption.referredByCode}
         referredByType={referralRedemption.referredByType}
         canRedeem={referralRedemption.canRedeem}
+        anyReferralEnabled={referralRedemption.anyReferralEnabled}
         windowExpired={referralRedemption.windowExpired}
         windowEndsAt={referralRedemption.windowEndsAt}
         compact
@@ -108,27 +128,51 @@ export default async function DashboardPage() {
         </div>
       </Reveal>
 
-      {/* Info Setup Quick Callout */}
+      {/* Info Setup & Partnership Quick Callouts */}
       <Reveal delay={0.07}>
-        <div className="dc-surface rushx-box-splash relative overflow-hidden rounded-2xl p-4 sm:p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <UserCog className="mt-0.5 size-5 shrink-0 text-violet-300" aria-hidden />
-              <div>
-                <p className="font-display text-sm font-bold uppercase tracking-wide text-white">
-                  Squad Info Setup &amp; Auto-Fill
-                </p>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Save your team name, captain UID, WhatsApp number &amp; prize payout account once to auto-fill every registration.
-                </p>
+        <div className="grid gap-3.5 md:grid-cols-2">
+          <div className="dc-surface rushx-box-splash relative overflow-hidden rounded-2xl p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <UserCog className="mt-0.5 size-5 shrink-0 text-violet-300" aria-hidden />
+                <div>
+                  <p className="font-display text-sm font-bold uppercase tracking-wide text-white">
+                    Squad Info Setup &amp; Auto-Fill
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Save your team name, captain UID, WhatsApp &amp; payout account once to auto-fill every registration.
+                  </p>
+                </div>
               </div>
+              <Button asChild size="sm" variant="outline" className="shrink-0">
+                <Link href="/dashboard/info-setup">
+                  Setup Squad
+                  <ArrowRight className="size-3.5 ml-1" />
+                </Link>
+              </Button>
             </div>
-            <Button asChild size="sm" variant="outline" className="shrink-0">
-              <Link href="/dashboard/info-setup">
-                Setup Squad Info
-                <ArrowRight className="size-3.5 ml-1" />
-              </Link>
-            </Button>
+          </div>
+
+          <div className="dc-surface rushx-box-splash relative overflow-hidden rounded-2xl border-amber-400/20 p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Handshake className="mt-0.5 size-5 shrink-0 text-amber-300" aria-hidden />
+                <div>
+                  <p className="font-display text-sm font-bold uppercase tracking-wide text-white">
+                    Partner &amp; Brand Advertising
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Apply to showcase your brand in the Partner Marquee &amp; unlock a Partnership Referral Code.
+                  </p>
+                </div>
+              </div>
+              <Button asChild size="sm" variant="outline" className="shrink-0 border-amber-400/30 text-amber-200 hover:bg-amber-500/15">
+                <Link href="/dashboard/partnerships">
+                  Apply Now
+                  <ArrowRight className="size-3.5 ml-1" />
+                </Link>
+              </Button>
+            </div>
           </div>
         </div>
       </Reveal>
@@ -187,6 +231,7 @@ export default async function DashboardPage() {
                   mainWhatsappUrl={mainWhatsappUrl}
                   championRushWhatsappUrl={championRushWhatsappUrl}
                   championRush3pmWhatsappUrl={championRush3pmWhatsappUrl}
+                  championRushRoomWhatsappLinks={championRushRoomWhatsappLinks}
                 />
               ))}
             </div>
@@ -235,6 +280,7 @@ export default async function DashboardPage() {
                   mainWhatsappUrl={mainWhatsappUrl}
                   championRushWhatsappUrl={championRushWhatsappUrl}
                   championRush3pmWhatsappUrl={championRush3pmWhatsappUrl}
+                  championRushRoomWhatsappLinks={championRushRoomWhatsappLinks}
                 />
               ))}
             </div>

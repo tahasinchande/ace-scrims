@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import { motion, AnimatePresence, useReducedMotion } from "motion/react"
 import { ChevronRight, X } from "lucide-react"
 import {
+  evaluateDailyAdWindow,
   formatTopAdCountdown,
   getTopAdCountdownParts,
   isTopAdActiveNow,
@@ -147,7 +148,9 @@ export function TopAdShowcase({
     setNowMs(Date.now())
     setDismissed(false)
 
-    const needsTick = Boolean(config.countdownEnd || config.startsAt || config.endsAt)
+    const needsTick = Boolean(
+      config.countdownMode === "daily" || config.countdownEnd || config.startsAt || config.endsAt
+    )
     if (!needsTick) return
 
     const timer = window.setInterval(() => {
@@ -155,16 +158,35 @@ export function TopAdShowcase({
     }, 1000)
 
     return () => window.clearInterval(timer)
-  }, [config.countdownEnd, config.startsAt, config.endsAt, config.version, preview])
+  }, [
+    config.countdownMode,
+    config.countdownEnd,
+    config.dailyCutoffTime,
+    config.dailyReappearTime,
+    config.dailyTimezone,
+    config.startsAt,
+    config.endsAt,
+    config.version,
+    preview,
+  ])
 
   if (!preview && HIDDEN_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
     return null
   }
 
-  const effectiveNow = nowMs ?? Date.now()
+  // Defer time-sensitive rendering until client mount so SSR & client hydration never mismatch
+  const isTimeSensitive = Boolean(
+    config.countdownMode === "daily" || config.startsAt || config.endsAt
+  )
+  if (!preview && isTimeSensitive && nowMs === null) {
+    return null
+  }
+
   const active = preview
     ? Boolean(config.text.trim())
-    : isTopAdActiveNow(config, effectiveNow)
+    : nowMs !== null
+      ? isTopAdActiveNow(config, nowMs)
+      : Boolean(config.enabled && config.text.trim())
 
   if (!active || (!preview && dismissed)) {
     return null
@@ -181,8 +203,20 @@ export function TopAdShowcase({
     config.ctaUrl && isSafeHttpOrRelativeUrl(config.ctaUrl) ? config.ctaUrl.trim() : ""
   const isExternalCta = safeCtaUrl.startsWith("http://") || safeCtaUrl.startsWith("https://")
 
-  const countdownMs =
-    config.countdownEnd && nowMs !== null ? Date.parse(config.countdownEnd) - nowMs : NaN
+  let countdownMs = NaN
+  if (nowMs !== null) {
+    if (config.countdownMode === "daily") {
+      const dailyState = evaluateDailyAdWindow(config, nowMs)
+      countdownMs = dailyState.active
+        ? dailyState.remainingMs
+        : preview
+          ? dailyState.nextReappearMs
+          : 0
+    } else if (config.countdownEnd) {
+      countdownMs = Date.parse(config.countdownEnd) - nowMs
+    }
+  }
+
   const countdownParts =
     Number.isFinite(countdownMs) && countdownMs > 0
       ? getTopAdCountdownParts(countdownMs)
@@ -196,14 +230,20 @@ export function TopAdShowcase({
     setDismissed(true)
   }
 
-  // Always show all 4 fixed-width units (days : hours : minutes : seconds) so numbers never jitter
+  // Daily mode shows hours : minutes : seconds; fixed-date mode shows all 4 units
   const countdownColumns = countdownParts
-    ? [
-        { value: countdownParts.days, label: "days" },
-        { value: countdownParts.hours, label: "hours" },
-        { value: countdownParts.minutes, label: "minutes" },
-        { value: countdownParts.seconds, label: "seconds" },
-      ]
+    ? config.countdownMode === "daily" && !countdownParts.hasDays
+      ? [
+          { value: countdownParts.hours, label: "hours" },
+          { value: countdownParts.minutes, label: "minutes" },
+          { value: countdownParts.seconds, label: "seconds" },
+        ]
+      : [
+          { value: countdownParts.days, label: "days" },
+          { value: countdownParts.hours, label: "hours" },
+          { value: countdownParts.minutes, label: "minutes" },
+          { value: countdownParts.seconds, label: "seconds" },
+        ]
     : []
 
   const [badgeLine1, badgeLine2] = splitTwoLineBadge(config.badge)

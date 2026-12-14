@@ -253,3 +253,155 @@ export function findStandardScrimDefinition(idOrSlug: string): StandardScrimDef 
   const all = buildAllStandardScrimDefinitions(MAX_ROOM_MULTIPLIER)
   return all.find((d) => d.id === target || d.slug === target)
 }
+
+/**
+ * Formats scrim lobby metadata cleanly for My Scrims cards, stripping stray single rotating
+ * map names ("Bermuda", "Purgatory", "Kalahari") on standard multi-match daily scrims.
+ */
+export function formatScrimLobbyMeta(scrim: {
+  id?: string | null
+  slug?: string | null
+  title?: string | null
+  map?: string | null
+  mode?: string | null
+}): string {
+  const mode = (scrim.mode || "BATTLE ROYALE").trim()
+  const titleLower = (scrim.title || "").toLowerCase()
+  const slugLower = (scrim.slug || "").toLowerCase()
+  const idLower = (scrim.id || "").toLowerCase()
+  const mapRaw = (scrim.map || "").trim()
+
+  if (
+    titleLower.includes("champion rush") ||
+    slugLower.includes("champion-rush") ||
+    idLower.includes("-cr")
+  ) {
+    return `Champion Mode (Max 8 Matches) · ${mode}`
+  }
+
+  if (
+    titleLower.includes("friday special blast") ||
+    slugLower.includes("friday-special-blast")
+  ) {
+    return `5 Matches (All Maps) · ${mode}`
+  }
+
+  // Keep explicit multi-map or match-format descriptions if an admin customized them
+  const isMultiMapOrFormat =
+    mapRaw.length > 0 &&
+    (/\bmatches?\b/i.test(mapRaw) || mapRaw.split(/[,&+/|]+/).filter((s) => s.trim()).length > 1)
+
+  if (isMultiMapOrFormat) {
+    return `${mapRaw} · ${mode}`
+  }
+
+  // Standard daily scrims rotate across 3 maps; omit stray single map name glitch
+  return `3 Matches per Scrim · ${mode}`
+}
+
+export type ChampionRushRoomWhatsappMap = Record<string, string>
+
+export function parseChampionRushRoomWhatsappLinks(
+  rawJson: string | null | undefined
+): ChampionRushRoomWhatsappMap {
+  if (!rawJson || !rawJson.trim()) return {}
+  try {
+    const parsed = JSON.parse(rawJson)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+    const out: ChampionRushRoomWhatsappMap = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      const key = k.trim()
+      const val = typeof v === "string" ? v.trim() : ""
+      if (key && val) {
+        out[key] = val
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function buildExpectedChampionRushExtraRoomNames(multiplier: number): string[] {
+  const count = clampRoomMultiplier(multiplier)
+  if (count < 2) return []
+  const names: string[] = []
+  for (let roomNum = 2; roomNum <= count; roomNum++) {
+    names.push(`3 PM Champion Rush ROOM ${roomNum}`)
+    names.push(`10 PM Champion Rush ROOM ${roomNum}`)
+  }
+  return names
+}
+
+export function resolveChampionRushWhatsappChannel(
+  scrim: {
+    id?: string | null
+    slug?: string | null
+    title?: string | null
+    startTime?: string | null
+  },
+  opts: {
+    default10pmUrl: string
+    default3pmUrl: string
+    roomLinks?: ChampionRushRoomWhatsappMap | null
+  }
+): { url: string; label: string; isCustomRoomLink: boolean } {
+  const is3pmCR = Boolean(
+    scrim.id?.includes("3pm-cr") ||
+      scrim.slug?.includes("3-pm-champion-rush") ||
+      scrim.title?.toLowerCase().includes("3 pm champion rush") ||
+      (scrim.title?.toLowerCase().includes("champion rush") &&
+        (scrim.startTime?.includes("3:00") || scrim.startTime?.includes("15:00")))
+  )
+
+  const roomNum = getScrimRoomNumber(scrim)
+  const canonicalName =
+    roomNum >= 2
+      ? `${is3pmCR ? "3 PM" : "10 PM"} Champion Rush ROOM ${roomNum}`
+      : `${is3pmCR ? "3 PM" : "10 PM"} Champion Rush`
+
+  const normalizedMap = new Map<string, string>()
+  for (const [k, v] of Object.entries(opts.roomLinks ?? {})) {
+    const cleanKey = k.trim().toLowerCase().replace(/\s+/g, " ")
+    const cleanVal = (v || "").trim()
+    if (cleanKey && cleanVal) {
+      normalizedMap.set(cleanKey, cleanVal)
+    }
+  }
+
+  const candidates = [
+    scrim.title,
+    canonicalName,
+    scrim.slug,
+    scrim.id,
+  ]
+    .filter((c): c is string => Boolean(c && c.trim()))
+    .map((c) => c.trim().toLowerCase().replace(/\s+/g, " "))
+
+  for (const key of candidates) {
+    const matched = normalizedMap.get(key)
+    if (matched) {
+      const displayRoom = scrim.title?.trim() || canonicalName
+      return {
+        url: matched,
+        label: `Official ${displayRoom} WhatsApp Channel`,
+        isCustomRoomLink: true,
+      }
+    }
+  }
+
+  const fallbackUrl =
+    (is3pmCR ? opts.default3pmUrl : opts.default10pmUrl) ||
+    "https://whatsapp.com/channel/0029Vb7Bq9w42DcT1O2b0s3V"
+
+  return {
+    url: fallbackUrl,
+    label:
+      roomNum >= 2
+        ? `Official ${canonicalName} WhatsApp Channel`
+        : is3pmCR
+          ? "Official 3 PM Champion Rush WhatsApp Channel"
+          : "Official 10 PM Champion Rush WhatsApp Channel",
+    isCustomRoomLink: false,
+  }
+}
