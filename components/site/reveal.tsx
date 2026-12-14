@@ -30,36 +30,75 @@ function useProgressiveReveal(
     const el = ref.current
     if (!el || typeof window === "undefined") return
 
+    let doneTimer: number | null = null
+    const clearDone = () => {
+      if (doneTimer !== null) {
+        window.clearTimeout(doneTimer)
+        doneTimer = null
+      }
+    }
+
+    // After the entrance finishes, drop every filter/transform so no stacking context or
+    // GPU layer is left behind on the element.
+    const scheduleDone = (from: "visible" | "intro") => {
+      clearDone()
+      const dur = parseFloat(el.style.getPropertyValue("--reveal-dur")) || 900
+      const delay = parseFloat(el.style.getPropertyValue("--reveal-delay")) || 0
+      const wordCount = el.querySelectorAll(".rx-word").length
+      doneTimer = window.setTimeout(() => {
+        if (el.dataset.reveal === from) el.dataset.reveal = "done"
+      }, dur + delay + wordCount * 70 + 250)
+    }
+
     const prefersReduced =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-    if (prefersReduced || latchedRef.current) {
+    if (prefersReduced) {
       latchedRef.current = true
-      el.dataset.reveal = "visible"
+      el.dataset.reveal = "done"
       return
+    }
+
+    // Effect re-run (e.g. React StrictMode in dev): keep whatever state was reached
+    if (latchedRef.current) {
+      const state = el.dataset.reveal
+      if (state === "visible" || state === "intro") scheduleDone(state)
+      else if (!state) el.dataset.reveal = "done"
+      return clearDone
     }
 
     const revealNow = () => {
       if (latchedRef.current) return
       latchedRef.current = true
       el.dataset.reveal = "visible"
+      scheduleDone("visible")
     }
 
     const vh = window.innerHeight || document.documentElement.clientHeight || 800
     const initialRect = el.getBoundingClientRect()
 
-    // Already in or above the viewport, unmeasured, or immediate above-the-fold: NEVER hide with opacity: 0
-    if (
-      immediate ||
-      vh < 200 ||
-      initialRect.height === 0 ||
-      initialRect.top < vh * 0.96 ||
-      initialRect.bottom <= 0
-    ) {
+    // Immediate hero elements animate through their own CSS class and are never hidden
+    if (immediate) {
       latchedRef.current = true
-      el.dataset.reveal = "visible"
+      el.dataset.reveal = "done"
       return
+    }
+
+    // Unmeasured or already scrolled past: never hide
+    if (vh < 200 || initialRect.height === 0 || initialRect.bottom <= 0) {
+      latchedRef.current = true
+      el.dataset.reveal = "done"
+      return
+    }
+
+    // Already inside the first screen: it has been playing its CSS entrance since the first
+    // server-rendered paint (data-rx), so let that finish instead of cutting it short.
+    if (initialRect.top < vh * 0.96) {
+      latchedRef.current = true
+      el.dataset.reveal = "intro"
+      scheduleDone("intro")
+      return clearDone
     }
 
     // Strictly below the fold: prime hidden state & observe smoothly
@@ -106,7 +145,7 @@ function useProgressiveReveal(
       io.observe(el)
     } else {
       revealNow()
-      return
+      return clearDone
     }
 
     document.addEventListener("scroll", checkRect, { passive: true, capture: true })
@@ -116,10 +155,16 @@ function useProgressiveReveal(
     // Catch anchor jumps (#schedule, #contact) or late layout shifts
     const settle1 = window.setTimeout(checkRect, 180)
     const settle2 = window.setTimeout(checkRect, 600)
+    // Absolute safety net: nothing may ever stay hidden
+    const safety = window.setTimeout(() => {
+      if (el.dataset.reveal === "hidden") checkRect()
+    }, 2500)
 
     return () => {
       window.clearTimeout(settle1)
       window.clearTimeout(settle2)
+      window.clearTimeout(safety)
+      clearDone()
       cleanup()
     }
   }, [immediate, ref])
@@ -137,6 +182,11 @@ export function useReliableOnceReveal(
   return true
 }
 
+/** Marks a wrapper so its first-screen entrance runs from the very first server-rendered paint. */
+function rxAttr(immediate: boolean): { "data-rx"?: "" } {
+  return immediate ? {} : { "data-rx": "" }
+}
+
 function buildRevealStyle(
   y: number,
   duration: number,
@@ -144,12 +194,19 @@ function buildRevealStyle(
   scale = 0.99,
   blur = 8
 ): CSSProperties {
+  // DeepCharts-style amplification: every call site keeps its own timing "shape",
+  // but the entrance is bolder (longer, deeper blur, bigger rise and settle).
+  const boostedY = Math.min(Math.round(Math.max(y, 14) * 1.7), 44)
+  const boostedDur = Math.max(duration * 1.5, 0.9)
+  const boostedBlur = Math.round(Math.max(blur, 8) * 1.5)
+  const boostedScale = Math.max(1 - (1 - scale) * 2.2, 0.94)
+  const boostedDelay = delay * 1.2
   return {
-    ["--reveal-y" as string]: `${y}px`,
-    ["--reveal-dur" as string]: `${Math.round(duration * 1000)}ms`,
-    ["--reveal-delay" as string]: `${Math.round(delay * 1000)}ms`,
-    ["--reveal-scale" as string]: String(scale),
-    ["--reveal-blur" as string]: `${blur}px`,
+    ["--reveal-y" as string]: `${boostedY}px`,
+    ["--reveal-dur" as string]: `${Math.round(boostedDur * 1000)}ms`,
+    ["--reveal-delay" as string]: `${Math.round(boostedDelay * 1000)}ms`,
+    ["--reveal-scale" as string]: String(boostedScale),
+    ["--reveal-blur" as string]: `${boostedBlur}px`,
   }
 }
 
@@ -179,10 +236,13 @@ export function BlurTextReveal({
   const ref = useRef<HTMLDivElement>(null)
   useProgressiveReveal(ref, { immediate })
   const Tag = as
+  const words = text.split(/\s+/).filter(Boolean)
 
   return (
     <div
       ref={ref}
+      {...rxAttr(immediate)}
+      data-reveal-words={immediate ? undefined : ""}
       className={immediate ? "rushx-hero-fade" : undefined}
       style={
         immediate
@@ -191,7 +251,16 @@ export function BlurTextReveal({
       }
     >
       <Tag id={id} className={className}>
-        {text}
+        {immediate
+          ? text
+          : words.map((word, i) => (
+              <span key={`${word}-${i}`}>
+                <span className="rx-word" style={{ ["--i" as string]: i }}>
+                  {word}
+                </span>
+                {i < words.length - 1 ? " " : null}
+              </span>
+            ))}
       </Tag>
     </div>
   )
@@ -220,6 +289,7 @@ export function Reveal({
   return (
     <div
       ref={ref}
+      {...rxAttr(immediate)}
       style={
         immediate
           ? { animationDelay: `${Math.round(delay * 1000)}ms` }
@@ -256,6 +326,7 @@ export function MaskedLineReveal({
   return (
     <div
       ref={ref}
+      {...rxAttr(immediate)}
       style={
         immediate
           ? { animationDelay: `${Math.round(delay * 1000)}ms` }
@@ -294,6 +365,7 @@ export function VisualReveal({
   return (
     <div
       ref={ref}
+      {...rxAttr(immediate)}
       style={
         immediate
           ? { animationDelay: `${Math.round(delay * 1000)}ms` }
@@ -324,6 +396,7 @@ export function RevealStagger({
   return (
     <div
       ref={ref}
+      {...rxAttr(immediate)}
       style={
         immediate
           ? { animationDelay: `${Math.round(delay * 1000)}ms` }

@@ -1,6 +1,7 @@
 import "server-only"
 
 import { headers } from "next/headers"
+import { redirect } from "next/navigation"
 import { auth, type SessionUser } from "@/lib/auth"
 import { isAdminOrOwner, isOwnerRole, isPrimaryOwnerEmail, isStaffRole } from "@/lib/roles"
 
@@ -35,7 +36,10 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       const live = rows[0]
       if (!live || live.isTrashed) return null
 
-      const primaryOwner = isPrimaryOwnerEmail(live.email || sessionUser.email)
+      // Only auto-grant the Owner role to the primary owner e-mail once that e-mail is VERIFIED,
+      // so nobody can claim it by registering the address without owning the mailbox.
+      const primaryOwner =
+        isPrimaryOwnerEmail(live.email || sessionUser.email) && Boolean(live.emailVerified)
       let resolvedRole = live.role ?? sessionUser.role
       let resolvedBanned = Boolean(live.banned)
 
@@ -60,7 +64,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
         banned: resolvedBanned,
       }
     } catch {
-      if (isPrimaryOwnerEmail(sessionUser.email)) {
+      if (isPrimaryOwnerEmail(sessionUser.email) && sessionUser.emailVerified) {
         return { ...sessionUser, role: "owner", banned: false }
       }
       return sessionUser
@@ -75,6 +79,17 @@ export async function requireUser(): Promise<SessionUser> {
   const u = await getSessionUser()
   if (!u) throw new Error("Unauthorized")
   if (u.banned) throw new Error("Account suspended")
+  return u
+}
+
+/**
+ * Page-level guard: unlike requireUser() (which throws for server actions / API handlers),
+ * this redirects so a logged-out or suspended visitor never sees an error page.
+ */
+export async function requirePageUser(next?: string): Promise<SessionUser> {
+  const u = await getSessionUser()
+  if (!u) redirect(next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in")
+  if (u.banned) redirect("/")
   return u
 }
 

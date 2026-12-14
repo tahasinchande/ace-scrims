@@ -568,18 +568,60 @@
   }
 }
 
-/* Smooth GPU-composited blur-fade & slide entrance (0.6s, cubic-bezier(0.22, 1, 0.36, 1))
+/* DeepCharts-style entrance: dark + soft blur resolving to sharp while rising into place.
    Always finishes at opacity: 1 / blur(0) / transform: none; SSR remains visible. */
 @keyframes rushx-fade-in-up {
   0% {
     opacity: 0;
-    filter: blur(8px);
-    transform: translate3d(0, 16px, 0);
+    filter: blur(16px) brightness(0.72);
+    transform: translate3d(0, 28px, 0) scale(0.985);
+  }
+  55% {
+    opacity: 0.85;
   }
   100% {
     opacity: 1;
-    filter: blur(0px);
+    filter: blur(0px) brightness(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Product/hero imagery: heavy blur + slight zoom-out settling into focus */
+@keyframes rushx-image-focus {
+  0% {
+    opacity: 0;
+    filter: blur(22px) brightness(0.6);
+    transform: scale(1.07);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1);
+    transform: scale(1);
+  }
+}
+
+/* Navbar drops in from the top (opacity + transform only so backdrop-blur stays crisp) */
+@keyframes rushx-nav-drop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0);
+  }
+  100% {
+    opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Whole page resolves up from black on first paint (opacity only: never breaks sticky/fixed) */
+@keyframes rushx-page-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
   }
 }
 
@@ -639,7 +681,19 @@
 }
 
 .rushx-hero-fade {
-  animation: rushx-fade-in-up 600ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: rushx-fade-in-up 950ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.rushx-hero-img {
+  animation: rushx-image-focus 1200ms cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards;
+}
+
+.rushx-nav-enter {
+  animation: rushx-nav-drop 800ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+body {
+  animation: rushx-page-in 520ms ease-out backwards;
 }
 
 .rushx-page-fade {
@@ -672,22 +726,113 @@
 
 /* Progressive scroll-reveal: default SSR state is ALWAYS opacity: 1.
    Only elements strictly below the initial viewport receive data-reveal="hidden"
-   after mount, then smoothly blur-fade + slide to opacity: 1 when entering view (once: true). */
+   after mount, then blur-fade + rise + settle to opacity: 1 when entering view (once).
+   After the transition ends the element is switched to data-reveal="done" which drops
+   every filter/transform so no stacking context or GPU layer is left behind. */
 [data-reveal="hidden"] {
   opacity: 0;
-  filter: blur(var(--reveal-blur, 8px));
-  transform: translate3d(0, var(--reveal-y, 16px), 0) scale(var(--reveal-scale, 0.99));
+  filter: blur(var(--reveal-blur, 12px)) brightness(0.78);
+  transform: translate3d(0, var(--reveal-y, 28px), 0) scale(var(--reveal-scale, 0.975));
   will-change: opacity, filter, transform;
 }
 
 [data-reveal="visible"] {
   opacity: 1;
-  filter: blur(0px);
-  transform: none;
+  filter: blur(0px) brightness(1);
+  transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity var(--reveal-dur, 600ms) cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
-    filter var(--reveal-dur, 600ms) cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
-    transform var(--reveal-dur, 600ms) cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms);
+    opacity var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms),
+    filter var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms),
+    transform var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms);
+}
+
+[data-reveal="done"] {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  will-change: auto;
+}
+
+/* First-screen entrance: runs from the very first server-rendered paint (data-rx) so there is no
+   flash before hydration, and continues seamlessly once the hook marks the element "intro".
+   Elements that turn out to be below the fold are switched to "hidden" and wait for scroll. */
+@keyframes rushx-reveal-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--reveal-blur, 12px)) brightness(0.78);
+    transform: translate3d(0, var(--reveal-y, 28px), 0) scale(var(--reveal-scale, 0.975));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px) brightness(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rushx-word-in {
+  from {
+    opacity: 0;
+    filter: blur(12px);
+    transform: translate3d(0, 0.5em, 0);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+[data-rx]:not([data-reveal-words]):not([data-reveal]),
+[data-rx]:not([data-reveal-words])[data-reveal="intro"] {
+  animation: rushx-reveal-in var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1)
+    var(--reveal-delay, 0ms) backwards;
+}
+
+[data-rx][data-reveal-words]:not([data-reveal]) .rx-word,
+[data-rx][data-reveal-words][data-reveal="intro"] .rx-word {
+  animation: rushx-word-in var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--reveal-delay, 0ms) + var(--i, 0) * 70ms) backwards;
+}
+
+/* Word-by-word heading reveal (DeepCharts-style): the wrapper itself never hides,
+   each word blurs/rises in with a small stagger. */
+[data-reveal-words][data-reveal] {
+  opacity: 1 !important;
+  filter: none !important;
+  transform: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+
+[data-reveal-words] .rx-word {
+  display: inline-block;
+}
+
+[data-reveal-words][data-reveal="hidden"] .rx-word {
+  opacity: 0;
+  filter: blur(12px);
+  transform: translate3d(0, 0.5em, 0);
+  will-change: opacity, filter, transform;
+}
+
+[data-reveal-words][data-reveal="visible"] .rx-word {
+  opacity: 1;
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1)
+      calc(var(--reveal-delay, 0ms) + var(--i, 0) * 70ms),
+    filter var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1)
+      calc(var(--reveal-delay, 0ms) + var(--i, 0) * 70ms),
+    transform var(--reveal-dur, 900ms) cubic-bezier(0.16, 1, 0.3, 1)
+      calc(var(--reveal-delay, 0ms) + var(--i, 0) * 70ms);
+}
+
+[data-reveal-words][data-reveal="done"] .rx-word {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -700,6 +845,11 @@
   .rushx-btn-splash[data-splashing="true"]::after {
     animation: none !important;
   }
+  body,
+  [data-rx],
+  [data-rx] .rx-word,
+  .rushx-nav-enter,
+  .rushx-hero-img,
   .rushx-hero-fade,
   .rushx-page-fade,
   .rushx-admin-view-enter,
@@ -714,7 +864,10 @@
     animation: none !important;
   }
   [data-reveal="hidden"],
-  [data-reveal="visible"] {
+  [data-reveal="visible"],
+  [data-reveal="done"],
+  [data-reveal="intro"],
+  [data-reveal-words] .rx-word {
     opacity: 1 !important;
     filter: none !important;
     transform: none !important;

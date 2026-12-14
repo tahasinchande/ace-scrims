@@ -11,17 +11,21 @@ function getDatabaseConnectionString(): string {
   if (!url.includes("sslmode=")) {
     url += (url.includes("?") ? "&" : "?") + "sslmode=require"
   }
+  // node-postgres already treats prefer/require/verify-ca as verify-full and warns that this will
+  // change in pg v9. Spell the current (strict) behaviour out explicitly so nothing changes
+  // silently on upgrade and the runtime warning disappears.
+  url = url.replace(/sslmode=(prefer|require|verify-ca)/i, "sslmode=verify-full")
   return url
 }
 
 const connectionString = getDatabaseConnectionString()
 
-const isSSL = connectionString.includes("sslmode=require") || connectionString.includes("neon.tech")
+const isSSL = connectionString.includes("sslmode=verify-full") || connectionString.includes("neon.tech")
 
 export const pool = new Pool({
   connectionString,
   connectionTimeoutMillis: 10000,
-  ssl: isSSL ? { rejectUnauthorized: false } : undefined,
+  ssl: isSSL ? { rejectUnauthorized: true } : undefined,
 })
 
 pool.on("error", (err: Error) => {

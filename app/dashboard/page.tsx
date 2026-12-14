@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import Link from "next/link"
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { db } from "@/lib/db"
 import { user as userTable } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
@@ -17,7 +17,7 @@ import { bdt, timeAgo } from "@/lib/format"
 import { Swords, Trophy, CalendarCheck, Bell, Wallet, Plus, ArrowRight, UserCog } from "lucide-react"
 
 export default async function DashboardPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const [userRow, allBookings, recentNotifications, championRushWhatsappUrl, championRush3pmWhatsappUrl, mainWhatsappUrl, pendingImageRequests, referralRedemption] = await Promise.all([
     db.select({ balance: userTable.balance }).from(userTable).where(eq(userTable.id, user.id)).limit(1),
     getUserBookings(user.id),

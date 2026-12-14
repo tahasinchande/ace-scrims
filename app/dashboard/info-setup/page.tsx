@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserDefaultInfo } from "@/lib/queries/user-info"
 import { getActivePayoutMethods } from "@/lib/queries/payout-methods"
 import { InfoSetupForm } from "@/components/dashboard/info-setup-form"
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 }
 
 export default async function InfoSetupPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const [defaultInfo, payoutMethods] = await Promise.all([
     getUserDefaultInfo(user.id),
     getActivePayoutMethods(),

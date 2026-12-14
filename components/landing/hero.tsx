@@ -69,8 +69,8 @@ function useHeroTypewriter(phrases: readonly string[]) {
       }
     }
 
-    // Hold full first phrase cleanly on initial load before beginning delete/type loop
-    scheduleNext(3000)
+    // Let the entrance finish, then show the DeepCharts-style type-out swap soon after load
+    scheduleNext(2200)
 
     return () => {
       cancelled = true
@@ -131,7 +131,7 @@ export function Hero({
             {/* Top Status Eyebrow (0ms) & 2D / 3D Selection Toggle */}
             <div
               className="rushx-hero-fade flex flex-wrap items-center gap-x-5 gap-y-3 mb-6"
-              style={{ animationDelay: "0ms" }}
+              style={{ animationDelay: "150ms" }}
             >
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] font-medium text-slate-200/90 tabular-nums">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-white">
@@ -192,7 +192,7 @@ export function Hero({
             {/* Primary H1 (80ms) — Oversized RushX ORGANIZATION brand centerpiece */}
             <h1
               className="rushx-hero-fade font-display font-black leading-none tracking-tight"
-              style={{ animationDelay: "80ms" }}
+              style={{ animationDelay: "720ms" }}
             >
               <span className="sr-only">{t("hero_title", BRAND.name)}</span>
               <span className="relative block w-full max-w-[440px] sm:max-w-[680px] md:max-w-[820px] lg:max-w-[880px] -ml-1">
@@ -200,7 +200,7 @@ export function Hero({
                 <img
                   src={BRAND.assets.fullWordmark}
                   alt={BRAND.name}
-                  className="block w-full h-auto max-h-[98px] sm:max-h-[144px] md:max-h-[172px] object-contain object-left drop-shadow-[0_10px_34px_rgba(var(--rushx-primary-rgb),0.36)] select-none transition-transform duration-500 ease-out hover:scale-[1.01]"
+                  className="rushx-hero-img block w-full h-auto max-h-[98px] sm:max-h-[144px] md:max-h-[172px] object-contain object-left drop-shadow-[0_10px_34px_rgba(var(--rushx-primary-rgb),0.36)] select-none transition-transform duration-500 ease-out hover:scale-[1.01]"
                 />
               </span>
             </h1>
@@ -208,7 +208,7 @@ export function Hero({
             {/* Dynamic Typewriter Subheadline H2 (160ms) */}
             <h2
               className="rushx-hero-fade mt-3 font-display text-lg font-bold uppercase tracking-[0.06em] text-slate-100/95 sm:text-2xl md:text-[28px] lg:text-[32px] min-h-[1.35em]"
-              style={{ animationDelay: "160ms" }}
+              style={{ animationDelay: "430ms" }}
             >
               <span className="text-slate-100/95">DOMINATE </span>
               <span className="text-accent" aria-live="polite">
@@ -220,7 +220,7 @@ export function Hero({
             {/* Subtitle Body Copy (220ms) */}
             <p
               className="rushx-hero-fade mt-4 max-w-2xl text-base leading-relaxed text-slate-200/85 text-pretty md:text-lg"
-              style={{ animationDelay: "220ms" }}
+              style={{ animationDelay: "580ms" }}
             >
               {t(
                 "hero_subtitle",
@@ -231,7 +231,7 @@ export function Hero({
             {/* Action Buttons (280ms) */}
             <div
               className="rushx-hero-fade mt-8 flex flex-wrap items-center gap-4"
-              style={{ animationDelay: "280ms" }}
+              style={{ animationDelay: "720ms" }}
             >
               <Button
                 asChild
@@ -274,7 +274,7 @@ export function Hero({
             <dl className="mt-10 grid max-w-xl grid-cols-3 gap-3 sm:gap-4">
               <div
                 className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4"
-                style={{ animationDelay: "340ms" }}
+                style={{ animationDelay: "860ms" }}
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <Zap className="size-3.5 text-accent" aria-hidden />
@@ -287,7 +287,7 @@ export function Hero({
 
               <div
                 className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4"
-                style={{ animationDelay: "440ms" }}
+                style={{ animationDelay: "980ms" }}
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <Users className="size-3.5 text-accent" aria-hidden />
@@ -300,7 +300,7 @@ export function Hero({
 
               <div
                 className="rushx-hero-fade dc-surface dc-card-hover rushx-box-splash rounded-xl p-3.5 sm:p-4"
-                style={{ animationDelay: "540ms" }}
+                style={{ animationDelay: "1100ms" }}
               >
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
                   <Trophy className="size-3.5 text-accent" aria-hidden />

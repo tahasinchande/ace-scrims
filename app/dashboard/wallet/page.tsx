@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserWalletData } from "@/app/actions/wallet"
 import { WalletView } from "@/components/dashboard/wallet-view"
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 }
 
 export default async function DashboardWalletPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const { balance, transactions } = await getUserWalletData()
 
   return (

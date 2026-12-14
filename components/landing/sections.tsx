@@ -28,7 +28,7 @@ import {
 import { WhatsAppIcon } from "@/components/site/brand-icons"
 import { useLanguage } from "@/lib/language"
 import { LiveSupportButton } from "@/components/site/live-support-button"
-import { Reveal, VisualReveal } from "@/components/site/reveal"
+import { BlurTextReveal, Reveal, VisualReveal } from "@/components/site/reveal"
 import type { LiveShowcaseSummary } from "@/lib/queries/showcase"
 
 export function SectionHeading({
@@ -62,11 +62,14 @@ export function SectionHeading({
         </div>
       </Reveal>
 
-      <Reveal y={16} duration={0.6} delay={0.08} blur={8}>
-        <h2 className="font-display text-3xl font-bold tracking-tight text-balance md:text-4xl text-foreground">
-          {title}
-        </h2>
-      </Reveal>
+      <BlurTextReveal
+        as="h2"
+        text={title}
+        delay={0.08}
+        duration={0.6}
+        blur={8}
+        className="font-display text-3xl font-bold tracking-tight text-balance md:text-4xl text-foreground"
+      />
 
       {subtitle && (
         <Reveal y={16} duration={0.6} delay={0.16} blur={8}>

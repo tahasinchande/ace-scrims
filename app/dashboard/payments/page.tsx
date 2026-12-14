@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic"
 
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserPayments } from "@/lib/queries/dashboard"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -26,7 +26,7 @@ const statusStyles: Record<string, string> = {
 }
 
 export default async function PaymentsPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const rows = await getUserPayments(user.id)
 
   return (

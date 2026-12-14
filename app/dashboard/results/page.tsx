@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserBookings } from "@/lib/queries/dashboard"
 import { Badge } from "@/components/ui/badge"
 import { bdt, formatDate } from "@/lib/format"
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic"
 export const metadata = { title: "My Results — RushX Organization" }
 
 export default async function MyResultsPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const bookings = await getUserBookings(user.id)
   const withResults = bookings.filter((b) => b.result)
 

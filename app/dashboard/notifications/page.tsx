@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserNotifications } from "@/lib/queries/dashboard"
 import { NotificationsList } from "@/components/dashboard/notifications-list"
 
@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic"
 export const metadata = { title: "Notifications — RushX Organization" }
 
 export default async function NotificationsPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const items = await getUserNotifications(user.id)
 
   return (

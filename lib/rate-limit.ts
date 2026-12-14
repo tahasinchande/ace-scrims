@@ -12,17 +12,21 @@ const buckets = new Map<string, Bucket>()
 const MAX_BUCKETS = 10_000
 
 export function getClientIp(headers: Headers): string {
-  const cfIp = headers.get("cf-connecting-ip")?.trim()
-  if (cfIp) return cfIp
+  // On Vercel these headers are set/overwritten by the platform edge and cannot be forged by the
+  // client, so they take priority. (cf-connecting-ip / true-client-ip / x-real-ip are plain request
+  // headers any client can send, which would let an attacker dodge every rate limit by rotating them.)
+  const vercelIp = headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim()
+  if (vercelIp) return vercelIp
 
-  const trueClientIp = headers.get("true-client-ip")?.trim()
-  if (trueClientIp) return trueClientIp
+  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+  if (forwarded) return forwarded
 
   const realIp = headers.get("x-real-ip")?.trim()
   if (realIp) return realIp
 
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-  if (forwarded) return forwarded
+  // Non-Vercel hosting behind Cloudflare
+  const cfIp = headers.get("cf-connecting-ip")?.trim()
+  if (cfIp) return cfIp
 
   return "unknown"
 }

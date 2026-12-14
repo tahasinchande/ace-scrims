@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserAllImageRequests } from "@/app/actions/image-requests"
 import { ImageRequestsView } from "@/components/dashboard/image-requests-view"
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 }
 
 export default async function ImageRequestsPage() {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const requests = await getUserAllImageRequests(user.id)
 
   return <ImageRequestsView requests={requests} />

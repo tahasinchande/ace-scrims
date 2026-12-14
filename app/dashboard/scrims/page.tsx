@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { requireUser } from "@/lib/session"
+import { requirePageUser } from "@/lib/session"
 import { getUserBookings, splitBookings, getChampionRushWhatsappUrl, getChampionRush3pmWhatsappUrl, getMainWhatsappUrl } from "@/lib/queries/dashboard"
 import { BookingCard } from "@/components/dashboard/booking-card"
 import { Button } from "@/components/ui/button"
@@ -15,7 +15,7 @@ export default async function MyScrimsPage({
 }: {
   searchParams?: Promise<{ booked?: string }>
 }) {
-  const user = await requireUser()
+  const user = await requirePageUser()
   const sp = searchParams ? await searchParams : {}
   const [bookings, championRushWhatsappUrl, championRush3pmWhatsappUrl, mainWhatsappUrl] = await Promise.all([
     getUserBookings(user.id),

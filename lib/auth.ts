@@ -103,7 +103,7 @@ export const auth = betterAuth({
             // Auto-assign Owner role to the primary Owner email on account creation
             try {
               const { isPrimaryOwnerEmail } = await import("@/lib/roles")
-              if (isPrimaryOwnerEmail(createdUser.email)) {
+              if (isPrimaryOwnerEmail(createdUser.email) && createdUser.emailVerified) {
                 const { db } = await import("@/lib/db")
                 const { user: userTable } = await import("@/lib/db/schema")
                 const { eq } = await import("drizzle-orm")
@@ -178,16 +178,20 @@ export const auth = betterAuth({
       },
     },
   },
+  // Only origins we control may make credentialed cross-site requests. Wildcards such as
+  // https://*.vercel.app or https://*.google.com let ANY third-party site on those hosts act as a
+  // trusted origin, so they are intentionally NOT listed.
   trustedOrigins: [
     "https://rushxorg.online",
     "https://www.rushxorg.online",
     "https://pay.rushxorg.online",
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "https://*.run.app",
-    "https://*.vercel.app",
-    "https://*.google.com",
-    "https://ai.studio",
+    "https://acescrims.online",
+    "https://www.acescrims.online",
+    // This project's own Vercel preview/production URLs only (scoped to the team slug)
+    "https://acer-*-botsito.vercel.app",
+    ...(process.env.NODE_ENV !== "production"
+      ? ["http://localhost:3000", "http://localhost:3001"]
+      : []),
   ],
   session: {
     expiresIn: 60 * 60 * 24 * 7, // 7 days
@@ -195,7 +199,9 @@ export const auth = betterAuth({
   },
   advanced: {
     defaultCookieAttributes: {
-      sameSite: "none" as const,
+      // "lax" keeps normal logins, Google OAuth and payment-gateway returns working (top-level
+      // navigations) while blocking the session cookie on cross-site POST/iframe requests.
+      sameSite: "lax" as const,
       secure: true,
     },
   },

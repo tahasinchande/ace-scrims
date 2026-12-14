@@ -110,7 +110,7 @@ export function SiteHeader({
   const activeLogoUrl = liveSettings?.logoUrl || initialSettings?.logoUrl
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-white/[0.08] bg-[#050508]/82 backdrop-blur-2xl shadow-[0_14px_34px_-18px_rgba(0,0,0,0.9)] transition-colors duration-200">
+    <header className="rushx-nav-enter sticky top-0 z-50 w-full border-b border-white/[0.08] bg-[#050508]/82 backdrop-blur-2xl shadow-[0_14px_34px_-18px_rgba(0,0,0,0.9)] transition-colors duration-200">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Primary Top-Left RushX 'R' Symbol + Wordmark Lockup */}
         <Link href="/" className="flex shrink-0 items-center group transition-opacity hover:opacity-90" aria-label="RushX Organization Home">
